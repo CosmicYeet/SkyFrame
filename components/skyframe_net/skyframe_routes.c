@@ -33,27 +33,36 @@ static void airport_of(const cJSON *a, sf_airport_t *out)
     snprintf(out->city, sizeof(out->city), "%s", str_of(a, "location"));
 }
 
-bool sf_parse_route(const char *json, size_t len, const char *home, int climb, sf_airport_t *from, sf_airport_t *to)
+/* Appends `s` after `sep` when it fits whole; a stop that doesn't fit is left out. */
+static void append(char *buf, size_t cap, const char *sep, const char *s)
 {
-    if (!json || !from || !to) return false;
+    size_t used = strlen(buf), need = (used ? strlen(sep) : 0) + strlen(s);
+    if (!s[0] || used + need >= cap) return;
+    if (used) strcat(buf, sep);
+    strcat(buf, s);
+}
+
+bool sf_parse_route(const char *json, size_t len, sf_airport_t *from, sf_airport_t *to,
+                    char *via, size_t via_cap, char *via_names, size_t names_cap)
+{
+    if (!json || !from || !to || !via || !via_cap || !via_names || !names_cap) return false;
+    via[0] = via_names[0] = 0;
     cJSON *root = cJSON_ParseWithLength(json, len);
     if (!root) return false;
     const cJSON *stops = cJSON_GetObjectItemCaseSensitive(root, "_airports");
     int n = cJSON_IsArray(stops) ? cJSON_GetArraySize(stops) : 0;
     bool ok = false;
     if (n >= 2) {
-        int first = 0, last = n - 1;
-        for (int i = 0; home && home[0] && i < n; i++) {
-            if (strcmp(str_of(cJSON_GetArrayItem(stops, i), "iata"), home)) continue;
-            if (i == 0) { first = 0; last = 1; }                     /* starts here */
-            else if (i == n - 1) { first = n - 2; last = n - 1; }    /* ends here */
-            else if (climb > 0) { first = i; last = i + 1; }         /* just left */
-            else { first = i - 1; last = i; }                        /* coming in */
-            break;
+        airport_of(cJSON_GetArrayItem(stops, 0), from);
+        airport_of(cJSON_GetArrayItem(stops, n - 1), to);
+        for (int i = 1; i < n - 1; i++) {
+            sf_airport_t s;
+            airport_of(cJSON_GetArrayItem(stops, i), &s);
+            append(via, via_cap, " ", s.code);
+            append(via_names, names_cap, ", ", s.name[0] ? s.name : s.code);
         }
-        airport_of(cJSON_GetArrayItem(stops, first), from);
-        airport_of(cJSON_GetArrayItem(stops, last), to);
         ok = from->code[0] && to->code[0];
+        if (!ok) via[0] = via_names[0] = 0;
     }
     cJSON_Delete(root);
     return ok;

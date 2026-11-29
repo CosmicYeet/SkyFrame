@@ -32,7 +32,7 @@ Planes within your chosen radius (10 miles by default) at their true bearing and
 <td width="50%" valign="top">
 
 ### 🔎 Tap a plane
-A details page with a **photo of that exact airplane** (it fades in over a typical photo of its type), the airline and route (`IAD › LHR`), live altitude, speed, climb rate, heading, distance and squawk, and the full registry record. Special traffic explains *why it's highlighted*, such as what a 7600 squawk means.
+A details page with a **photo of that exact airplane** (it fades in over a typical photo of its type), the airline and route (`IAD › LHR`, with any stop in the middle: `DAL › BWI › LAS`), live altitude, speed, climb rate, heading, distance and squawk, and the full registry record. Special traffic explains *why it's highlighted*, such as what a 7600 squawk means.
 
 </td>
 </tr>
@@ -74,7 +74,7 @@ A daily summary in the rotation: how many planes passed, a photo of the **rarest
 <td valign="top">
 
 ### 🔔 Sighting alerts
-A banner with a pulse around the rim pops up over any screen for **emergencies, Air Force One and VIP flights, military aircraft** and the types you pick (any 747 by default). A shorter **"Overhead now"** card appears when a plane passes within about a mile. Tap either to see it on the radar. **Space station passes:** when the ISS will be visible overhead (dark sky, station in sunlight, at least 20° up), a card says when and where to look ("ISS TONIGHT: 6:06 PM, look northwest"), and again 5 minutes before.
+A banner with a pulse around the rim pops up over any screen for **emergencies, Air Force One and VIP flights, military aircraft** and the types you pick (any 747 by default). A shorter **"Overhead now"** card appears when a plane passes within about a mile. Tap either to see it on the radar. **Space station passes:** when the ISS will be visible overhead (dark sky, station in sunlight, at least 20° up), a card says when and where to look ("ISS TONIGHT: 6:06 PM, from the northwest", then which way it crosses), and again 5 minutes before.
 
 </td>
 </tr>
@@ -324,7 +324,7 @@ GitHub shows both as interactive 3D models: open a file to rotate it.
 |---|---|
 | Live traffic | [adsb.fi](https://adsb.fi) open data |
 | Aircraft records | [adsbdb.com](https://www.adsbdb.com) |
-| Flight routes | [adsb.lol](https://adsb.lol) route data (every stop of a flight; the leg through BWI is shown), adsbdb.com when it has none |
+| Flight routes | [adsb.lol](https://adsb.lol) route data (the whole route with every stop), adsbdb.com when it has none |
 | Airframe photos | [airport-data.com](https://www.airport-data.com) |
 | Weather | [Open-Meteo](https://open-meteo.com) |
 | Severe-weather alerts | [National Weather Service](https://www.weather.gov/documentation/services-web-api) (US only) |

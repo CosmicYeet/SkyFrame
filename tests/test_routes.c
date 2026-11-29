@@ -9,9 +9,15 @@ static const char *TWO =
     "{\"name\":\"Baltimore/Washington International Thurgood Marshal Airport\",\"icao\":\"KBWI\",\"iata\":\"BWI\",\"location\":\"Baltimore\"}]}";
 static const char *THREE =
     "{\"callsign\":\"SWA1234\",\"_airports\":["
-    "{\"name\":\"Dallas Love Field\",\"icao\":\"KDAL\",\"iata\":\"DAL\",\"location\":\"Dallas\"},"
-    "{\"name\":\"Baltimore/Washington\",\"icao\":\"KBWI\",\"iata\":\"BWI\",\"location\":\"Baltimore\"},"
-    "{\"name\":\"Las Vegas Harry Reid\",\"icao\":\"KLAS\",\"iata\":\"LAS\",\"location\":\"Las Vegas\"}]}";
+    "{\"name\":\"San Francisco International\",\"icao\":\"KSFO\",\"iata\":\"SFO\",\"location\":\"San Francisco\"},"
+    "{\"name\":\"San Diego International\",\"icao\":\"KSAN\",\"iata\":\"SAN\",\"location\":\"San Diego\"},"
+    "{\"name\":\"Baltimore/Washington\",\"icao\":\"KBWI\",\"iata\":\"BWI\",\"location\":\"Baltimore\"}]}";
+static const char *FOUR =
+    "{\"_airports\":["
+    "{\"name\":\"Dallas Love Field\",\"iata\":\"DAL\",\"location\":\"Dallas\"},"
+    "{\"name\":\"Phoenix Sky Harbor\",\"iata\":\"PHX\",\"location\":\"Phoenix\"},"
+    "{\"name\":\"\",\"icao\":\"KDEN\",\"iata\":\"\",\"location\":\"Denver\"},"
+    "{\"name\":\"Las Vegas Harry Reid\",\"iata\":\"LAS\",\"location\":\"Las Vegas\"}]}";
 
 int main(void)
 {
@@ -23,19 +29,26 @@ int main(void)
     assert(!sf_route_url(url, 20, "SWA2140"));
 
     sf_airport_t a, b;
-    assert(sf_parse_route(TWO, strlen(TWO), "BWI", -1, &a, &b));
+    char via[16], names[64];
+    /* Nonstop: no stops in between. */
+    assert(sf_parse_route(TWO, strlen(TWO), &a, &b, via, sizeof(via), names, sizeof(names)));
     assert(!strcmp(a.code, "AUS") && !strcmp(b.code, "BWI") && !strcmp(a.city, "Austin") && !strcmp(b.city, "Baltimore"));
-    /* Multi-stop through BWI: the leg depends on whether the plane is leaving or arriving. */
-    assert(sf_parse_route(THREE, strlen(THREE), "BWI", +1, &a, &b) && !strcmp(a.code, "BWI") && !strcmp(b.code, "LAS"));
-    assert(sf_parse_route(THREE, strlen(THREE), "BWI", -1, &a, &b) && !strcmp(a.code, "DAL") && !strcmp(b.code, "BWI"));
-    assert(sf_parse_route(THREE, strlen(THREE), "BWI", 0, &a, &b) && !strcmp(a.code, "DAL") && !strcmp(b.code, "BWI"));
-    /* Not through the home airport: first stop to last. */
-    assert(sf_parse_route(THREE, strlen(THREE), "MDW", +1, &a, &b) && !strcmp(a.code, "DAL") && !strcmp(b.code, "LAS"));
-    /* Home at an end: that leg, whatever the climb. */
-    assert(sf_parse_route(THREE, strlen(THREE), "DAL", -1, &a, &b) && !strcmp(a.code, "DAL") && !strcmp(b.code, "BWI"));
+    assert(!via[0] && !names[0]);
+    /* One stop: the whole route, the stop in the middle. */
+    assert(sf_parse_route(THREE, strlen(THREE), &a, &b, via, sizeof(via), names, sizeof(names)));
+    assert(!strcmp(a.code, "SFO") && !strcmp(b.code, "BWI") && !strcmp(via, "SAN"));
+    assert(!strcmp(names, "San Diego International"));
+    /* Two stops; one without an IATA code uses its ICAO code, and its code when it has no name. */
+    assert(sf_parse_route(FOUR, strlen(FOUR), &a, &b, via, sizeof(via), names, sizeof(names)));
+    assert(!strcmp(a.code, "DAL") && !strcmp(b.code, "LAS") && !strcmp(via, "PHX KDEN"));
+    assert(!strcmp(names, "Phoenix Sky Harbor, KDEN"));
+    /* Small buffers: a stop that doesn't fit is left out, never cut in half. */
+    char tiny[8];
+    assert(sf_parse_route(FOUR, strlen(FOUR), &a, &b, tiny, sizeof(tiny), names, 20));
+    assert(!strcmp(tiny, "PHX") && !strcmp(names, "Phoenix Sky Harbor"));
     /* Broken or empty replies. */
-    assert(!sf_parse_route("{\"_airports\":[]}", 16, "BWI", 0, &a, &b));
-    assert(!sf_parse_route("not json", 8, "BWI", 0, &a, &b));
-    puts("PASS: route files: address, legs through the home airport, refusals");
+    assert(!sf_parse_route("{\"_airports\":[]}", 16, &a, &b, via, sizeof(via), names, sizeof(names)));
+    assert(!sf_parse_route("not json", 8, &a, &b, via, sizeof(via), names, sizeof(names)) && !via[0]);
+    puts("PASS: route files: address, whole route with the stops in between, refusals");
     return 0;
 }

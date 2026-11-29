@@ -373,11 +373,12 @@ static void draw_glyph(lv_draw_ctx_t *ctx, glyph_t g, lv_coord_t cx, lv_coord_t 
 #define PHOTO_Y 38                        /* as high as the round glass allows with radius 18 */
 #define PHOTO_RADIUS 18
 enum { ST_ALT, ST_SPEED, ST_VRATE, ST_HEADING, ST_DIST, ST_SQUAWK, ST_COUNT };
-enum { IT_WHY, IT_MODEL, IT_TYPE, IT_REG, IT_OPERATOR, IT_COUNTRY, IT_BUILT, IT_FROM, IT_TO, IT_HEX, IT_CATEGORY, IT_COUNT };
+enum { IT_WHY, IT_MODEL, IT_TYPE, IT_REG, IT_OPERATOR, IT_COUNTRY, IT_BUILT, IT_FROM, IT_VIA, IT_TO, IT_HEX, IT_CATEGORY, IT_COUNT };
 static lv_obj_t *d_photo_msg, *d_badge, *d_glyph;
 static glyph_t d_glyph_kind;
 static lv_obj_t *d_callsign, *d_model, *d_airline;
-static lv_obj_t *d_orig, *d_dest, *d_orig_city, *d_dest_city, *d_route_line, *d_route_msg;
+static lv_obj_t *d_orig, *d_dest, *d_orig_city, *d_dest_city, *d_route_line, *d_route_msg, *d_via;
+static lv_coord_t via_half;   /* half the width of the gap the stop label needs; 0: nonstop */
 static lv_obj_t *d_stat[ST_COUNT];
 static lv_obj_t *d_lookup, *d_item[IT_COUNT], *d_item_val[IT_COUNT];
 /* Two photo layers: a typical photo of the type (from the card) shows at once, then the photo
@@ -474,6 +475,28 @@ static void show_route(const char *msg) {
     }
     if (codes) lv_obj_add_flag(d_route_msg, LV_OBJ_FLAG_HIDDEN);
     else { lv_label_set_text(d_route_msg, msg); lv_obj_clear_flag(d_route_msg, LV_OBJ_FLAG_HIDDEN); }
+    if (!codes) { lv_obj_add_flag(d_via, LV_OBJ_FLAG_HIDDEN); via_half = 0; }
+}
+/* A stop in the middle of the route card in place of the plane: "DAL - BWI - LAS"; more than
+   one: "2 STOPS" (the record below names them). */
+static void show_via(const char *via) {
+    int stops = 0;
+    for (const char *p = via; p && *p; p++) if (p == via || p[-1] == ' ') stops += *p != ' ';
+    if (!stops) { lv_obj_add_flag(d_via, LV_OBJ_FLAG_HIDDEN); via_half = 0; }
+    else {
+        char buf[16];
+        const lv_font_t *f = stops == 1 ? &lv_font_montserrat_16 : &lv_font_montserrat_12;
+        if (stops == 1) snprintf(buf, sizeof(buf), "%s", via);
+        else snprintf(buf, sizeof(buf), "%d STOPS", stops);
+        lv_obj_set_style_text_font(d_via, f, 0);
+        lv_label_set_text(d_via, buf);
+        lv_point_t sz;
+        lv_txt_get_size(&sz, buf, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        via_half = (lv_coord_t)(sz.x / 2 + 6);
+        lv_obj_align(d_via, LV_ALIGN_TOP_MID, 0, stops == 1 ? 7 : 10);
+        lv_obj_clear_flag(d_via, LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_obj_invalidate(d_route_line);
 }
 static void set_text_if_changed(lv_obj_t *label, const char *text);
 static void show_obj(lv_obj_t *o, bool show);
@@ -550,6 +573,7 @@ static void open_details(lv_event_t *event) {
     set_item(IT_COUNTRY, NULL);
     set_item(IT_BUILT, a->year);
     set_item(IT_FROM, NULL);
+    set_item(IT_VIA, NULL);
     set_item(IT_TO, NULL);
     size_t k = 0;
     for (; a->icao[k] && k < sizeof(buf) - 1; k++) buf[k] = (char)toupper((unsigned char)a->icao[k]);
@@ -586,7 +610,8 @@ static void route_line_draw(lv_event_t *e) {
     dash.width = 2;
     dash.dash_width = 4;
     dash.dash_gap = 4;
-    lv_point_t l1 = {c.x1 + 10, y}, l2 = {mid - 16, y}, r1 = {mid + 16, y}, r2 = {c.x2 - 10, y};
+    lv_coord_t gap = via_half ? via_half : 16;   /* room for the plane, or for the stop */
+    lv_point_t l1 = {c.x1 + 10, y}, l2 = {mid - gap, y}, r1 = {mid + gap, y}, r2 = {c.x2 - 10, y};
     lv_draw_line(ctx, &dash, &l1, &l2);
     lv_draw_line(ctx, &dash, &r1, &r2);
     lv_draw_rect_dsc_t dot;
@@ -596,7 +621,7 @@ static void route_line_draw(lv_event_t *e) {
     lv_area_t d1 = {c.x1 + 1, y - 3, c.x1 + 7, y + 3}, d2 = {c.x2 - 7, y - 3, c.x2 - 1, y + 3};
     lv_draw_rect(ctx, &dot, &d1);
     lv_draw_rect(ctx, &dot, &d2);
-    draw_glyph(ctx, GLYPH_JET, mid, y, 90.f, 0.9f, GREEN);
+    if (!via_half) draw_glyph(ctx, GLYPH_JET, mid, y, 90.f, 0.9f, GREEN);
 }
 static lv_obj_t *card_box(lv_obj_t *parent, int x, int y, int w, int h, int radius) {
     lv_obj_t *o = lv_obj_create(parent); plain_box(o);
@@ -671,6 +696,9 @@ static void build_details(lv_obj_t *parent) {
     lv_obj_set_size(d_route_line, 116, 29);
     lv_obj_add_event_cb(d_route_line, route_line_draw, LV_EVENT_DRAW_MAIN, NULL);
     d_route_msg = text(route, "", 10, 18, 320, MUTED_TXT, LV_FONT_DEFAULT, true);
+    d_via = lv_label_create(route);
+    lv_obj_set_style_text_color(d_via, GREEN, 0);
+    lv_obj_add_flag(d_via, LV_OBJ_FLAG_HIDDEN);
 
     /* Live numbers: two rows of three tiles, an icon and caption over the value */
     static const char *names[ST_COUNT] = {LV_SYMBOL_UPLOAD " ALTITUDE", LV_SYMBOL_CHARGE " SPEED",
@@ -711,7 +739,7 @@ static void build_details(lv_obj_t *parent) {
     lv_obj_set_style_text_font(d_lookup, &lv_font_montserrat_12, 0);
     lv_obj_set_style_pad_bottom(d_lookup, 8, 0);
     static const char *item_names[IT_COUNT] = {"WHY IT'S HIGHLIGHTED", "MODEL", "TYPE CODE", "REGISTRATION", "OPERATOR",
-        "REGISTERED IN", "BUILT", "FROM", "TO", "ICAO ADDRESS", "CATEGORY"};
+        "REGISTERED IN", "BUILT", "FROM", "STOPS", "TO", "ICAO ADDRESS", "CATEGORY"};
     const int inner = RECORD_W - 32;
     for (int i = 0; i < IT_COUNT; i++) {
         /* A divider above each row; the "why" note is a full-width paragraph, the rest are
@@ -1372,7 +1400,9 @@ void skyframe_ui_update_info(const sf_aircraft_info_t *info) {
         lv_label_set_text(d_orig_city, info->origin.city);
         lv_label_set_text(d_dest_city, info->destination.city);
         show_route(NULL);
+        show_via(info->via);
         set_item(IT_FROM, info->origin.name);
+        set_item(IT_VIA, info->via_names);
         set_item(IT_TO, info->destination.name);
     } else show_route(info->lookup_ok ? "Route not available" : "Route lookup failed");
     if (info->aircraft_found || info->route_found) lv_obj_add_flag(d_lookup, LV_OBJ_FLAG_HIDDEN);

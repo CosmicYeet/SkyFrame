@@ -135,6 +135,8 @@ typedef struct {
     char owner[48], owner_country[32];
     char airline[40];
     sf_airport_t origin, destination;
+    char via[16];            /* stops in between, by code: "BWI", "PHX DEN"; empty for nonstop */
+    char via_names[64];      /* their airport names, comma separated */
     char photo_url[160];
 } sf_aircraft_info_t;
 

@@ -8,7 +8,7 @@
 
 /* "https://vrs-standing-data.adsb.lol/routes/SW/SWA2140.json"; false for an unusable callsign. */
 bool sf_route_url(char *out, size_t cap, const char *callsign);
-/* The leg being flown. When `home` (an IATA code, "BWI") is a stop, the leg through it: a plane
-   climbing (climb > 0) has just left it, one descending (climb < 0) is coming in; unknown (0)
-   counts as arriving. Otherwise the whole route, first stop to last. */
-bool sf_parse_route(const char *json, size_t len, const char *home, int climb, sf_airport_t *from, sf_airport_t *to);
+/* The whole route: first stop, last stop, and the stops in between as codes separated by
+   spaces ("BWI", "PHX DEN") and as airport names separated by ", " (both empty for nonstop). */
+bool sf_parse_route(const char *json, size_t len, sf_airport_t *from, sf_airport_t *to,
+                    char *via, size_t via_cap, char *via_names, size_t names_cap);

@@ -97,7 +97,7 @@ typedef struct {
         sf_pass_t iss;   /* the next visible space station pass (valid=false: none in a day) */
     } data;
 } app_msg_t;
-typedef struct { char icao[9], callsign[12], type_code[8]; int8_t climb; } info_req_t;   /* climb: +1 up, -1 down, 0 level/unknown */
+typedef struct { char icao[9], callsign[12], type_code[8]; } info_req_t;
 /* Keyed on airframe and callsign (the route depends on the flight); 64-bit age never wraps. */
 typedef struct { sf_aircraft_info_t info; char callsign[12]; int64_t fetched_us; } info_cache_entry_t;
 
@@ -321,6 +321,27 @@ static void send_photo(app_msg_t *msg, const char *icao, uint16_t *pixels) {
 /* On tap: show a photo from the card at once (this airframe if saved, else its type),
    look up the airframe + route (cached for an hour), then download the real photo and
    save it to the card for next time. */
+/* Test mode's sample planes have no database record: made-up routes show the route card,
+   one with a stop and one with two. */
+static void demo_route(sf_aircraft_info_t *info, const char *icao) {
+    static const struct { const char *icao,*from,*fcity,*to,*tcity,*via,*names; } r[]={
+        {"~DEMO1","DAL","Dallas","LAS","Las Vegas","BWI","Baltimore/Washington International"},
+        {"~DEMO3","DOV","Dover","RMS","Ramstein","BGR SNN","Bangor International, Shannon"},
+    };
+    for (size_t i=0;i<sizeof(r)/sizeof(r[0]);i++) {
+        if (strcmp(icao,r[i].icao)) continue;
+        snprintf(info->origin.code,sizeof(info->origin.code),"%s",r[i].from);
+        snprintf(info->origin.city,sizeof(info->origin.city),"%s",r[i].fcity);
+        snprintf(info->origin.name,sizeof(info->origin.name),"%s",r[i].fcity);
+        snprintf(info->destination.code,sizeof(info->destination.code),"%s",r[i].to);
+        snprintf(info->destination.city,sizeof(info->destination.city),"%s",r[i].tcity);
+        snprintf(info->destination.name,sizeof(info->destination.name),"%s",r[i].tcity);
+        snprintf(info->via,sizeof(info->via),"%s",r[i].via);
+        snprintf(info->via_names,sizeof(info->via_names),"%s",r[i].names);
+        info->route_found=true;
+    }
+}
+
 static void info_task(void *arg) {
     (void)arg;
     info_req_t req;
@@ -342,13 +363,14 @@ static void info_task(void *arg) {
                 esp_timer_get_time()-e->fetched_us<3600000000LL) { *info=e->info; cached=true; break; }
         }
         if (!cached) {
-            esp_err_t rc=sf_wifi_is_connected()?sf_net_get_aircraft_info(req.icao,req.callsign,"BWI",req.climb,info):ESP_ERR_INVALID_STATE;
+            esp_err_t rc=sf_wifi_is_connected()?sf_net_get_aircraft_info(req.icao,req.callsign,info):ESP_ERR_INVALID_STATE;
             if (rc!=ESP_OK) {
                 memset(info,0,sizeof(*info));
                 snprintf(info->icao,sizeof(info->icao),"%s",req.icao);
                 /* Non-ICAO addresses (adsb.fi prefixes them with '~') have no database record:
                    that is "not available", not a failed lookup. */
                 info->lookup_ok=(rc==ESP_ERR_INVALID_ARG);
+                if (!strncmp(req.icao,"~DEMO",5)) demo_route(info,req.icao);   /* test mode: sample traffic */
                 if (!info->lookup_ok) ESP_LOGW(TAG,"Aircraft lookup failed: %s (%s)",req.icao,esp_err_to_name(rc));
             } else if (info_cache) {
                 info_cache_entry_t *e=&info_cache[info_cache_next++%ROUTE_CACHE_SLOTS];
@@ -381,8 +403,6 @@ static void selected_plane(const skyframe_aircraft_t *a) {
     if (strcasecmp(a->callsign,a->icao) && strcmp(a->callsign,"UNKNOWN"))
         snprintf(req.callsign,sizeof(req.callsign),"%s",a->callsign);
     snprintf(req.type_code,sizeof(req.type_code),"%s",a->type_code);
-    /* climbing or descending: which leg of a multi-stop flight through BWI it is on */
-    req.climb=(int8_t)(a->has_vert_rate&&a->vert_rate_fpm>=300?1:a->has_vert_rate&&a->vert_rate_fpm<=-300?-1:0);
     /* Keep only most recent selection if tapped repeatedly. */
     xQueueOverwrite(info_requests,&req);
 }
@@ -1673,14 +1693,15 @@ static void hm_text(const struct tm *lt, char *out, size_t cap) {
 static const char *iss_height(double el) {
     return el>=60?"almost overhead":el>=35?"high in the sky":"low in the sky";
 }
-/* "6:06 PM  *  look northwest" and "4 min  *  high in the sky  *  toward the east" */
+/* "6:06 PM  *  from the northwest" and "4 min  *  high in the sky  *  crosses to the east":
+   where it appears, then where it goes as it crosses the sky. */
 static bool iss_card_text(const sf_pass_t *p, char *when, size_t wcap, char *name, size_t ncap, char *detail, size_t dcap) {
     struct tm lt;
     if(!p->valid || !local_tm(p->start,&lt)) return false;
     hm_text(&lt,when,wcap);
-    snprintf(name,ncap,"%s  \xE2\x80\xA2  look %s",when,sf_compass_word(p->start_az_deg));
+    snprintf(name,ncap,"%s  \xE2\x80\xA2  from the %s",when,sf_compass_word(p->start_az_deg));
     long mins=(long)(p->end-p->start+59)/60;
-    snprintf(detail,dcap,"%ld min  \xE2\x80\xA2  %s  \xE2\x80\xA2  toward the %s",mins<1?1:mins,iss_height(p->max_el_deg),
+    snprintf(detail,dcap,"%ld min  \xE2\x80\xA2  %s  \xE2\x80\xA2  crosses to the %s",mins<1?1:mins,iss_height(p->max_el_deg),
              sf_compass_word(p->end_az_deg));
     return true;
 }
