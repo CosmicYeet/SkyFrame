@@ -41,6 +41,11 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
 # released after the handshake. Wi-Fi/lwIP buffers may also use PSRAM.
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+# Software AES: the AES hardware can only read internal RAM, so with the TLS buffers in PSRAM
+# every block needs a bounce buffer there, and when internal RAM runs low downloads fail
+# ("esp-aes: Failed to allocate memory"). In software, AES works in PSRAM directly; these
+# downloads are small, so the speed doesn't matter.
+# CONFIG_MBEDTLS_HARDWARE_AES is not set
 # Precomputed P-256 tables in flash (~29 KB): ECDHE handshakes (every 20 s for traffic)
 # run about 3-4 times faster on the curve maths; no RAM cost.
 CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM=y

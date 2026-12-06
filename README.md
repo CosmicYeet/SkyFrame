@@ -357,6 +357,8 @@ GitHub shows both as interactive 3D models: open a file to rotate it.
 - Each plane is a single drawn object, so a moving plane touches about two screen areas per update.
 - Screens hidden behind an overlay (settings, test mode, USB) are paused.
 - Photos decode one or two ahead on the second core; large buffers live in PSRAM to keep internal RAM free for Wi-Fi.
+- HTTPS encryption runs in software: the AES hardware can only read internal RAM, so with the TLS
+  buffers in PSRAM it needed a copy in internal RAM for every block, and downloads failed when that ran low.
 - Screen transitions start from a copy of the panel's frame buffer (one memory copy) and redraw only what changes where they can, such as the slice the sweep passes over.
 
 </details>
