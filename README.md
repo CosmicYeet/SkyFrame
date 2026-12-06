@@ -268,7 +268,7 @@ Hold any screen for 5 s to open settings, then hold the settings screen's backgr
 
 The **System** tab shows its numbers as chips: CPU load per core, free and lowest internal RAM, the largest free block, free PSRAM, chip temperature, Wi-Fi signal, time running, times started, free card space and the log's error and warning counts (gold or red when worth a look). Under them: the web address and IP, the USB serial port, the reason for the last restart, the last saved crash, the next visible space station pass, and the battery voltage when there is a battery. Tap the yellow **TEST** banner to stop a test early.
 
-The serial log adds a line every 30 s with CPU load, free memory and frame timing (frames per second, drawing time per frame), and every 5 minutes the stack each task has left: useful for comparing builds on the device.
+The serial log adds a line every 30 s with CPU load, free memory and frame timing (frames per second, drawing time per frame), and every 5 minutes the stack each task has left: useful for comparing builds on the device. Each new low point of internal RAM (under 24 KB) gets a `ramwatch` warning naming the screen and what was busy (a download and its site, a picture decode, a transition, an update or the card copy), and a memory request that fails outright is logged with its size.
 
 </details>
 
