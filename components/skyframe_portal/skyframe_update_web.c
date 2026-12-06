@@ -45,7 +45,7 @@ static const char page_html[] =
 static esp_err_t update_page(httpd_req_t *r)
 {
     if (!sf_portal_own_host(r)) return sf_portal_to_own_host(r, "/update");
-    sf_portal_page_start(r, "SkyFrame firmware", -1);
+    sf_portal_page_start(r, "SkyFrame firmware", SF_TAB_UPDATE);
     httpd_resp_send_chunk(r, page_html, HTTPD_RESP_USE_STRLEN);
     char v[96];
     snprintf(v, sizeof(v), "<script>document.getElementById('v').textContent='v%s'</script>", sf_update_version());

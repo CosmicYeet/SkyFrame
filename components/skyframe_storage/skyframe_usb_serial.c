@@ -11,6 +11,8 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -42,8 +44,7 @@ static size_t send(const char *text, size_t n) { return tinyusb_cdcacm_write_que
 
 static void forward(void *arg)
 {
-    (void)arg;
-    static char in[CHUNK / 2], out[CHUNK];
+    char *in = arg, *out = in + CHUNK / 2;   /* CHUNK / 2 + CHUNK bytes, in PSRAM */
     uint64_t pos = sf_log_end();
     for (;;) {
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(250));
@@ -66,7 +67,7 @@ static void forward(void *arg)
             uint32_t room = tud_cdc_n_write_available(0);
             if (room < 64) break;   /* the computer isn't reading (no terminal open): wait */
             uint64_t start;
-            size_t n = sf_log_read(pos, in, room / 2 < sizeof(in) ? room / 2 : sizeof(in), &start);
+            size_t n = sf_log_read(pos, in, room / 2 < CHUNK / 2 ? room / 2 : CHUNK / 2, &start);
             if (start > pos) {      /* fell out of the ring before it could be sent */
                 char gap[64];
                 int k = snprintf(gap, sizeof(gap), "\r\n[... %llu bytes not kept ...]\r\n", (unsigned long long)(start - pos));
@@ -95,7 +96,12 @@ void sf_usb_serial_start(void)
     };
     esp_err_t e = tinyusb_cdcacm_init(&acm);
     if (e != ESP_OK) { ESP_LOGW(TAG, "USB serial unavailable (%s)", esp_err_to_name(e)); return; }
-    if (xTaskCreatePinnedToCore(forward, "usb_log", 3072, NULL, 2, &task, 1) != pdPASS) {
+    /* Its stack and buffers in PSRAM: it never touches flash or the card, and internal RAM is
+       what Wi-Fi and HTTPS run short of. (~1 KB of the stack is used.) */
+    char *buf = heap_caps_malloc(CHUNK / 2 + CHUNK, MALLOC_CAP_SPIRAM);
+    if (!buf || xTaskCreatePinnedToCoreWithCaps(forward, "usb_log", 3072, buf, 2, &task, 1,
+                                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+        free(buf);
         ESP_LOGW(TAG, "USB serial unavailable (no memory)");
         return;
     }

@@ -65,10 +65,11 @@ CONFIG_TINYUSB_DESC_PRODUCT_STRING="SkyFrame"
 CONFIG_TINYUSB_DESC_MSC_STRING="SkyFrame SD card"
 CONFIG_TINYUSB_CDC_ENABLED=y
 CONFIG_TINYUSB_CDC_COUNT=1
-# Nothing is read from it, but the receive buffer must hold an endpoint buffer. Internal RAM: modest sizes.
-CONFIG_TINYUSB_CDC_RX_BUFSIZE=512
-CONFIG_TINYUSB_CDC_TX_BUFSIZE=2048
-CONFIG_TINYUSB_CDC_EP_BUFSIZE=512
+# Internal RAM, so small: one 64-byte packet at a time is plenty for a log (the receive buffer
+# must hold an endpoint buffer; nothing is read from it).
+CONFIG_TINYUSB_CDC_RX_BUFSIZE=64
+CONFIG_TINYUSB_CDC_TX_BUFSIZE=1024
+CONFIG_TINYUSB_CDC_EP_BUFSIZE=64
 CONFIG_TINYUSB_DESC_CDC_STRING="SkyFrame log"
 
 # The UI task (LVGL drawing; JPEG decoding is done by workers): ~4.8 KB used at most, measured

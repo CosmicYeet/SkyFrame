@@ -9,6 +9,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include <stdarg.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -32,9 +33,9 @@ static StaticSemaphore_t lock_mem;
 static SemaphoreHandle_t lock;       /* guards everything below while logging */
 static sf_logbuf_t ring, tail;
 static vprintf_like_t uart_vprintf;
-static char line[LINE_BYTES];
+static char *line;                   /* LINE_BYTES, in PSRAM (internal RAM is for Wi-Fi) */
 static bool line_start = true;       /* the next byte begins a line (for counting E and W) */
-static char secrets[SF_LOG_SECRETS][33];
+static char (*secrets)[33];          /* SF_LOG_SECRETS of them, in PSRAM */
 static int secret_count;
 static uint32_t errors, warnings, missed;
 static TaskHandle_t listener;
@@ -53,17 +54,17 @@ static int capture(const char *fmt, va_list args)
     /* Not from an interrupt, and not while the scheduler is stopped: the lock can't be taken. */
     if (lock && !xPortInIsrContext() && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
         if (xSemaphoreTake(lock, pdMS_TO_TICKS(LOCK_WAIT_MS)) == pdTRUE) {
-            int n = vsnprintf(line, sizeof(line), fmt, copy);
+            int n = vsnprintf(line, LINE_BYTES, fmt, copy);
             if (n > 0) {
-                size_t len = (size_t)n < sizeof(line) ? (size_t)n : sizeof(line) - 1;
-                bool newline = (size_t)n >= sizeof(line) || line[len - 1] == '\n';   /* cut: end it anyway */
+                size_t len = (size_t)n < LINE_BYTES ? (size_t)n : LINE_BYTES - 1;
+                bool newline = (size_t)n >= LINE_BYTES || line[len - 1] == '\n';   /* cut: end it anyway */
                 if (secret_count) {
                     const char *words[SF_LOG_SECRETS];
                     for (int i = 0; i < secret_count; i++) words[i] = secrets[i];
-                    if (sf_log_redact(line, sizeof(line), words, secret_count)) len = strlen(line);
+                    if (sf_log_redact(line, LINE_BYTES, words, secret_count)) len = strlen(line);
                 }
                 if (newline && (len == 0 || line[len - 1] != '\n')) {
-                    if (len > sizeof(line) - 2) len = sizeof(line) - 2;
+                    if (len > LINE_BYTES - 2) len = LINE_BYTES - 2;
                     line[len++] = '\n';
                     line[len] = 0;
                 }
@@ -91,6 +92,12 @@ static int capture(const char *fmt, va_list args)
 void sf_log_start(void)
 {
     if (lock) return;
+    line = heap_caps_malloc(LINE_BYTES, MALLOC_CAP_SPIRAM);
+    secrets = heap_caps_calloc(SF_LOG_SECRETS, sizeof(*secrets), MALLOC_CAP_SPIRAM);
+    if (!line || !secrets) {   /* no PSRAM: no copy at all (the UART log is unaffected) */
+        free(line); free(secrets); line = NULL; secrets = NULL;
+        return;
+    }
     lock = xSemaphoreCreateMutexStatic(&lock_mem);
     char *mem = heap_caps_malloc(RING_BYTES, MALLOC_CAP_SPIRAM);
     sf_logbuf_init(&ring, mem, RING_BYTES);

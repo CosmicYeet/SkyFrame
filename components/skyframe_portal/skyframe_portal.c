@@ -80,8 +80,9 @@ SF_LOGO("%23") "</svg>\">"
 "header{background:linear-gradient(135deg,#0b3550,#0a78b8 60%,#39bdea);color:#fff;padding:16px 14px 0}"
 ".top,nav,main{max-width:560px;margin:auto}"
 ".top{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:700;letter-spacing:.3px}"
-"nav{display:flex;gap:4px;margin-top:12px}nav a{flex:1;text-align:center;padding:12px 4px;color:#fff;"
-"text-decoration:none;font-weight:600;border-radius:12px 12px 0 0;opacity:.85}"
+"nav{display:flex;gap:2px;margin-top:12px;overflow-x:auto}nav a{flex:1;text-align:center;padding:12px 6px;color:#fff;"
+"text-decoration:none;font-weight:600;font-size:16px;white-space:nowrap;border-radius:12px 12px 0 0;opacity:.85}"
+"@media(max-width:420px){nav a{font-size:14px;padding:11px 3px}}"
 "nav a[aria-current]{background:var(--bg);color:var(--ink);opacity:1}"
 "main{padding:16px 14px 32px}"
 ".card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 16px;"
@@ -108,7 +109,8 @@ SF_LOGO("%23") "</svg>\">"
 "padding:2px 9px;border-radius:99px;margin-left:6px}.empty{color:var(--mut);font-style:italic}"
 "</style>";
 void sf_portal_page_start(httpd_req_t *r,const char *title,int tab){
- static const char *const tabs[][2]={{"/","Settings"},{"/photos","Photos"},{"/birthdays","Birthdays"}};
+ static const char *const tabs[SF_TAB_COUNT][2]={{"/","Settings"},{"/photos","Photos"},{"/birthdays","Birthdays"},
+                                                  {"/log","Log"},{"/update","Update"}};
  char head[900];
  httpd_resp_set_type(r,"text/html");httpd_resp_set_hdr(r,"Cache-Control","no-store");
  snprintf(head,sizeof(head),"<!doctype html><html lang=en><meta charset=utf-8><title>%s</title>",title);
@@ -117,7 +119,7 @@ void sf_portal_page_start(httpd_req_t *r,const char *title,int tab){
  httpd_resp_send_chunk(r,"<header><div class=top><svg width=34 height=34 viewBox='0 0 32 32' aria-hidden=true>"
   SF_LOGO("#") "</svg>SkyFrame</div><nav>",HTTPD_RESP_USE_STRLEN);
  int n=0;
- for(int i=0;i<3&&n>=0&&(size_t)n<sizeof(head);i++)
+ for(int i=0;i<SF_TAB_COUNT&&n>=0&&(size_t)n<sizeof(head);i++)
   n+=snprintf(head+n,sizeof(head)-n,"<a href='%s'%s>%s</a>",tabs[i][0],i==tab?" aria-current=page":"",tabs[i][1]);
  if(n>0&&(size_t)n<sizeof(head))snprintf(head+n,sizeof(head)-n,"</nav></header><main>");
  httpd_resp_send_chunk(r,head,HTTPD_RESP_USE_STRLEN);
@@ -205,7 +207,7 @@ static esp_err_t page(httpd_req_t *r){
   "<label>These aircraft types<input name=alert_types maxlength=60 autocapitalize=characters spellcheck=false "
   "value=\"%s\" placeholder='B74*, A388'><span class=hint>ICAO type codes, separated by commas: B748 is a 747-8, "
   "B74* any 747, A388 an A380, C17 a C-17. Leave empty for none.</span></label></section>"
-  "<p class=sub style='text-align:center;margin-top:18px'>SkyFrame v%s &middot; <a href='/update'>Firmware update</a> &middot; <a href='/log'>Log</a></p>"
+  "<p class=sub style='text-align:center;margin-top:18px'>SkyFrame v%s</p>"
   "<div class=bar><button type=submit>Save settings</button>"
   "<span class=hint>SkyFrame restarts after saving; this takes about 20 seconds.</span></div></form>",
   current->alert_flags&SF_ALERT_EMERGENCY?" checked":"",current->alert_flags&SF_ALERT_VIP?" checked":"",

@@ -19,9 +19,9 @@ void sf_portal_get_credentials(char *ssid,size_t ssid_size,char *password,size_t
 /* Shared page styling, and the photo manager pages (/photos and its API). */
 extern const char sf_portal_style[];
 /* Shared page frame: starts a chunked HTML response with the style, the SkyFrame header
-   and the Settings / Photos / Birthdays tabs (tab: which one is current, or -1), then
-   opens <main>. Send the page body as chunks, then sf_portal_page_end. */
-enum { SF_TAB_SETTINGS, SF_TAB_PHOTOS, SF_TAB_BIRTHDAYS };
+   and the Settings / Photos / Birthdays / Log / Update tabs (tab: which one is current, or
+   -1), then opens <main>. Send the page body as chunks, then sf_portal_page_end. */
+enum { SF_TAB_SETTINGS, SF_TAB_PHOTOS, SF_TAB_BIRTHDAYS, SF_TAB_LOG, SF_TAB_UPDATE, SF_TAB_COUNT };
 void sf_portal_page_start(httpd_req_t *r, const char *title, int tab);
 esp_err_t sf_portal_page_end(httpd_req_t *r);
 /* True unless a browser says the request came from another site (CSRF guard). */

@@ -88,13 +88,15 @@ static void decode_worker(void *arg){
    sf_sd_end();
   }
   if(e==ESP_ERR_INVALID_STATE){vTaskDelay(pdMS_TO_TICKS(500));continue;}   /* card went away */
-  if(e==ESP_OK){e=sf_jpeg_decode_fit(jpeg,len,&frame,480,480,path);free(jpeg);}
+  /* No file names in the log (they are often people's names): the photo's number in the folder. */
+  unsigned number=(unsigned)catalog->last+1,of=(unsigned)catalog->count;
+  if(e==ESP_OK){e=sf_jpeg_decode_fit(jpeg,len,&frame,480,480,"photo");free(jpeg);}
   if(e==ESP_ERR_NO_MEM){   /* memory is busy right now (e.g. a plane photo); not the photo's fault */
-   ESP_LOGW(TAG,"Not enough memory for %s right now; trying again shortly",path);
+   ESP_LOGW(TAG,"Not enough memory for photo %u of %u right now; trying again shortly",number,of);
    vTaskDelay(pdMS_TO_TICKS(2000));continue;
   }
   if(e!=ESP_OK){
-   ESP_LOGW(TAG,"Skipping %s: %s (needs baseline JPEG, <=4 MB)",path?path:"(none)",esp_err_to_name(e));
+   ESP_LOGW(TAG,"Skipping photo %u of %u: %s (needs baseline JPEG, <=4 MB)",number,of,esp_err_to_name(e));
    if(++failures>=catalog->count){
     status=SF_PHOTOS_UNREADABLE;failures=0;
     vTaskDelay(pdMS_TO_TICKS(60000));   /* try the set again later */

@@ -93,7 +93,7 @@ static const char page_html[] =
 static esp_err_t log_page(httpd_req_t *r)
 {
     if (!sf_portal_own_host(r)) return sf_portal_to_own_host(r, "/log");
-    sf_portal_page_start(r, "SkyFrame log", -1);
+    sf_portal_page_start(r, "SkyFrame log", SF_TAB_LOG);
     char v[64];
     snprintf(v, sizeof(v), "<script>const VER='%s'</script>", sf_update_version());
     httpd_resp_send_chunk(r, v, HTTPD_RESP_USE_STRLEN);

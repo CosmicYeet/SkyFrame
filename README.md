@@ -192,13 +192,15 @@ The icon comes from the aircraft's broadcast category and its ICAO type code, an
 
 On the home Wi-Fi, open **http://skyframe.local** (or the IP address shown on the settings screen). On an iPhone, *Add to Home Screen* gives it a SkyFrame app icon.
 
+Each page is a tab at the top.
+
 | Page | What you can do |
 |---|---|
 | **Settings** `/` | Wi-Fi networks (up to five; the strongest one in range is used), radar center and radius, how long each screen stays up (verse and Today's sky can be turned off), page animations, night hours, and sighting alerts (emergencies, VIP, military, planes overhead, space station passes, and a list of aircraft types such as `B74*, A388`) |
 | **Photos** `/photos` | Add photos from a phone or computer (rotated and cropped in the browser), remove photos |
 | **Birthdays** `/birthdays` | Add or remove people, set photos, mark the owner and write their birthday message |
-| **Firmware update** `/update` | Install a signed `SkyFrame.bin` from a computer on the same Wi-Fi |
 | **Log** `/log` | The log, live, plus how the last run ended and the last crash (see [The log](#the-log)) |
+| **Update** `/update` | Install a signed `SkyFrame.bin` from a computer on the same Wi-Fi |
 
 The settings screen on the device shows a QR code that opens these pages. If your phone isn't on the same Wi-Fi, *Other Wi-Fi* shows a code that joins SkyFrame's own network instead.
 
@@ -234,7 +236,7 @@ Everything SkyFrame logs still goes to the **UART** port as always. For when tha
 - **http://skyframe.local/log** on the home Wi-Fi: the log, live, coloured (red errors, yellow warnings), with Pause, Download, Copy, a search box and *Errors and warnings only*. Below it, **how the last run ended** (its last lines, kept through a crash or restart but not a power cut) and **the last crash** saved in flash, with its backtrace and the `addr2line` command that turns it into file and line numbers.
 - **A serial port on the native USB port**, next to the drive (*SkyFrame log*). Open it at any speed, for example `idf.py -p COM5 monitor` or PuTTY; each time it is opened it starts from the beginning of the log, then follows live. Nothing typed into it is read.
 
-Saved Wi-Fi names show as `<Wi-Fi>` in both, and SkyFrame doesn't log people's names or birthday photo names.
+Saved Wi-Fi names show as `<Wi-Fi>` in both, and SkyFrame doesn't log people's names or photo file names (a photo it can't show is given by its number).
 
 ## Test mode
 

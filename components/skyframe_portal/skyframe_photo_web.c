@@ -213,7 +213,7 @@ static esp_err_t photo_get(httpd_req_t *r)
     esp_err_t e = sf_jpeg_read_file(path, &data, &len);
     sf_sd_end();
     if (e != ESP_OK) {
-        ESP_LOGW(TAG, "Photo %s not sent: %s", name, esp_err_to_name(e));
+        ESP_LOGW(TAG, "A photo wasn't sent: %s", esp_err_to_name(e));   /* (no file names in the log) */
         return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "Not found");
     }
     httpd_resp_set_type(r, "image/jpeg");
@@ -266,7 +266,7 @@ static esp_err_t photo_upload(httpd_req_t *r)
     free(body);
     if (result != ESP_OK) return httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save the photo");
     sf_sd_content_changed();   /* slideshow rescans */
-    ESP_LOGI(TAG, "Added %s", path);
+    ESP_LOGI(TAG, "Added a photo");
     return httpd_resp_sendstr(r, "OK");
 }
 
@@ -281,7 +281,7 @@ static esp_err_t photo_delete(httpd_req_t *r)
     sf_sd_end();
     if (rc != 0) return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "Not found");
     sf_sd_content_changed();
-    ESP_LOGI(TAG, "Removed %s", path);
+    ESP_LOGI(TAG, "Removed a photo");
     return httpd_resp_sendstr(r, "OK");
 }
 
