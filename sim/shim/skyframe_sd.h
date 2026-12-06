@@ -16,3 +16,5 @@ bool sf_sd_usb_host_connected(void);
 void sf_sd_usb_share(bool to_computer);
 uint32_t sf_sd_generation(void);
 void sf_sd_content_changed(void);
+typedef enum { SF_USB_SERIAL_OFF, SF_USB_SERIAL_NO_COMPUTER, SF_USB_SERIAL_READY, SF_USB_SERIAL_OPEN } sf_usb_serial_state_t;
+sf_usb_serial_state_t sf_usb_serial_state(void);   /* (the simulator has none: OFF) */

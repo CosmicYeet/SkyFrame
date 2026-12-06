@@ -242,6 +242,43 @@ bool sf_update_crash_summary(char *out, size_t cap)
     return ok;
 }
 
+bool sf_update_crash_report(char *out, size_t cap, char *pcs, size_t pcs_cap)
+{
+    out[0] = 0;
+    if (pcs_cap) pcs[0] = 0;
+    if (esp_core_dump_image_check() != ESP_OK) return false;
+    esp_core_dump_summary_t *s = heap_caps_calloc(1, sizeof(*s), MALLOC_CAP_SPIRAM);
+    bool ok = s && esp_core_dump_get_summary(s) == ESP_OK;
+    if (ok) {
+        char mine[sizeof(s->app_elf_sha256) + 1] = "";
+        esp_app_get_elf_sha256(mine, sizeof(mine));
+        char theirs[sizeof(s->app_elf_sha256) + 1];
+        snprintf(theirs, sizeof(theirs), "%.*s", (int)sizeof(s->app_elf_sha256), (const char *)s->app_elf_sha256);
+        size_t n = 0;
+        int k = snprintf(out, cap, "Task: %.15s\nAddress: 0x%08lx\nCause: %lu (address 0x%08lx)\nBacktrace:",
+                         s->exc_task, (unsigned long)s->exc_pc, (unsigned long)s->ex_info.exc_cause,
+                         (unsigned long)s->ex_info.exc_vaddr);
+        n = k > 0 ? ((size_t)k < cap ? (size_t)k : cap - 1) : 0;
+        size_t m = 0;
+        uint32_t depth = s->exc_bt_info.depth < 16 ? s->exc_bt_info.depth : 16;
+        for (uint32_t i = 0; i < depth; i++) {
+            unsigned long pc = (unsigned long)s->exc_bt_info.bt[i];
+            k = snprintf(out + n, cap - n, " 0x%08lx", pc);
+            if (k > 0) n += (size_t)k < cap - n ? (size_t)k : cap - n - 1;
+            if (m < pcs_cap) {
+                k = snprintf(pcs + m, pcs_cap - m, "%s0x%08lx", m ? " " : "", pc);
+                if (k > 0) m += (size_t)k < pcs_cap - m ? (size_t)k : pcs_cap - m - 1;
+            }
+        }
+        /* The first 8 of the ELF's SHA-256: the build the backtrace belongs to. */
+        snprintf(out + n, cap - n, "%s\nSaved by: %s (build %.8s)",
+                 s->exc_bt_info.corrupted ? " (cut short: the stack was damaged)" : depth ? "" : " (none)",
+                 theirs[0] && !strncmp(theirs, mine, 8) ? "this firmware" : "an earlier firmware", theirs);
+    }
+    free(s);
+    return ok;
+}
+
 void sf_update_init(void (*restart)(void))
 {
     restart_cb = restart;

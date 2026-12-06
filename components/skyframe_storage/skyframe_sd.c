@@ -6,6 +6,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <string.h>
 
 static const char *TAG = "skyframe_sd";
 
@@ -205,14 +206,37 @@ void sf_sd_usb_share(bool to_computer)
     xTaskNotify(watchdog_task, to_computer ? REQ_TO_USB : REQ_TO_APP, eSetValueWithOverwrite);
 }
 
+/* The drive's name in Windows' device list and on Linux/macOS ("SkyFrame microSD card"),
+   in place of the USB driver's "TinyUSB TEST MSC Storage". SCSI wants it space-padded. */
+uint32_t tud_msc_inquiry2_cb(uint8_t lun, scsi_inquiry_resp_t *resp, uint32_t bufsize)
+{
+    (void)lun;
+    if (bufsize < sizeof(*resp)) return 0;   /* (the driver's own answer, then) */
+    memcpy(resp->vendor_id, "SkyFrame", 8);
+    memcpy(resp->product_id, "microSD card    ", 16);
+    memcpy(resp->product_rev, "1.0 ", 4);
+    return sizeof(*resp);
+}
+
+/* After the USB drive driver: the computer then sees the drive and the log's serial port. */
+static void usb_start(void)
+{
+    tinyusb_config_t usb_cfg = TINYUSB_DEFAULT_CONFIG(usb_event);
+    esp_err_t e = tinyusb_driver_install(&usb_cfg);
+    if (e != ESP_OK) { ESP_LOGW(TAG, "USB file transfer unavailable (%s)", esp_err_to_name(e)); return; }
+    sf_usb_serial_start();
+}
+
 esp_err_t sf_sd_start(sdmmc_card_t *card)
 {
-    if (!card) return ESP_ERR_INVALID_ARG;
     const tinyusb_msc_driver_config_t driver_cfg = {
         .callback = msc_event,
     };
+    /* The USB drive driver is installed even without a card: the drive is then empty (like a
+       card reader), and the USB driver needs it for the serial port all the same. */
     esp_err_t e = tinyusb_msc_install_driver(&driver_cfg);
     if (e != ESP_OK) { ESP_LOGE(TAG, "MSC driver install failed (%s)", esp_err_to_name(e)); return e; }
+    if (!card) { usb_start(); return ESP_ERR_INVALID_ARG; }
     tinyusb_msc_storage_config_t storage_cfg = {
         .medium.card = card,
         .fat_fs = {
@@ -223,17 +247,18 @@ esp_err_t sf_sd_start(sdmmc_card_t *card)
         .mount_point = TINYUSB_MSC_STORAGE_MOUNT_APP,
     };
     e = tinyusb_msc_new_storage_sdmmc(&storage_cfg, &storage);
-    /* No FAT filesystem (or unreadable): treat as no card rather than waiting forever. */
+    /* No FAT filesystem (or unreadable): treat as no card rather than waiting forever. The
+       card is taken off the USB drive too, so a computer is never offered an unreadable card
+       (and the chance to format it); if that fails, no USB at all, as before. */
     if (e != ESP_OK || !app_owned) {
         ESP_LOGE(TAG, "microSD card could not be mounted (%s); it must be FAT32", esp_err_to_name(e));
+        if (!storage || tinyusb_msc_delete_storage(storage) == ESP_OK) { storage = NULL; usb_start(); }
         return e != ESP_OK ? e : ESP_FAIL;
     }
     present = true;
 
     /* USB is optional: if it fails, SkyFrame keeps the card mounted for itself. */
     xTaskCreatePinnedToCore(unplug_watchdog, "sd_usb_watch", 4096, NULL, 3, &watchdog_task, 1);
-    tinyusb_config_t usb_cfg = TINYUSB_DEFAULT_CONFIG(usb_event);
-    e = tinyusb_driver_install(&usb_cfg);
-    if (e != ESP_OK) ESP_LOGW(TAG, "USB file transfer unavailable (%s)", esp_err_to_name(e));
+    usb_start();
     return ESP_OK;
 }

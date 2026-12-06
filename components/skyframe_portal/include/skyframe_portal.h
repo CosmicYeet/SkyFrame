@@ -38,3 +38,5 @@ void sf_photo_web_register(httpd_handle_t server);
 void sf_birthday_web_register(httpd_handle_t server);
 /* Firmware update page (/update): install a signed SkyFrame.bin from a browser. */
 void sf_update_web_register(httpd_handle_t server);
+/* Log page (/log and its API): the live log, how the last run ended, the last crash. */
+void sf_log_web_register(httpd_handle_t server);

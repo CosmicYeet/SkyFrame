@@ -83,7 +83,7 @@ void birthdays_dismiss(const sf_birthday_t *who, int year)
         nvs_commit(h);
         nvs_close(h);
     }
-    ESP_LOGI(TAG, "Reminder for %s dismissed until next year", who->name);
+    ESP_LOGI(TAG, "A birthday reminder was dismissed until next year");   /* (no names in the log) */
 }
 
 static uint16_t *load_photo(const char *file)
@@ -96,9 +96,9 @@ static uint16_t *load_photo(const char *file)
     if (!sf_sd_begin()) return NULL;
     esp_err_t e = sf_jpeg_read_file(path, &jpeg, &len);
     sf_sd_end();
-    if (e != ESP_OK) { ESP_LOGW(TAG, "Photo %s not found or unreadable", path); return NULL; }
+    if (e != ESP_OK) { ESP_LOGW(TAG, "A birthday photo wasn't found or is unreadable (%s)", esp_err_to_name(e)); return NULL; }
     uint16_t *px = NULL;
-    if (sf_jpeg_decode_fit(jpeg, len, &px, BIRTHDAY_PHOTO_SIZE, BIRTHDAY_PHOTO_SIZE, path) != ESP_OK) px = NULL;
+    if (sf_jpeg_decode_fit(jpeg, len, &px, BIRTHDAY_PHOTO_SIZE, BIRTHDAY_PHOTO_SIZE, "birthday photo") != ESP_OK) px = NULL;
     free(jpeg);
     return px;
 }

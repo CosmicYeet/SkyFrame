@@ -24,11 +24,16 @@ int64_t esp_timer_get_time(void) {
 TickType_t xTaskGetTickCount(void) { return (TickType_t)(esp_timer_get_time() / 1000); }
 static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
 void sim_log(char level, const char *tag, const char *fmt, ...) {
+    char line[320];
+    int n = snprintf(line, sizeof(line), "%c (%lu) %s: ", level, (unsigned long)(esp_timer_get_time() / 1000), tag);
+    va_list a; va_start(a, fmt);
+    if (n >= 0 && (size_t)n < sizeof(line) - 1) vsnprintf(line + n, sizeof(line) - 1 - n, fmt, a);
+    va_end(a);
+    strcat(line, "\n");
     pthread_mutex_lock(&log_lock);
-    printf("%c (%lu) %s: ", level, (unsigned long)(esp_timer_get_time() / 1000), tag);
-    va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a);
-    printf("\n"); fflush(stdout);
+    fputs(line, stdout); fflush(stdout);
     pthread_mutex_unlock(&log_lock);
+    sim_log_keep(line);   /* the log page's copy (sim_log.c) */
 }
 const char *esp_err_to_name(esp_err_t e) {
     switch (e) {

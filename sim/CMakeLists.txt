@@ -41,7 +41,7 @@ set_source_files_properties(${ROOT}/managed_components/espressif__esp_jpeg/tjpgd
   PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/shim/tjpgd.h")
 
 add_executable(skyframe_sim
-  sim_platform.c sim_services.c sim_update.c sim_icon_win.c sim_lifetime_flash.c
+  sim_platform.c sim_services.c sim_update.c sim_icon_win.c sim_lifetime_flash.c sim_log.c
   ${ROOT}/components/skyframe_update/skyframe_update_manifest.c
   ${ROOT}/main/main.c ${ROOT}/main/birthdays.c ${ROOT}/main/plane_library.c
   ${ROOT}/components/skyframe_engine/skyframe_engine.c
@@ -50,6 +50,7 @@ add_executable(skyframe_sim
   ${ROOT}/components/skyframe_engine/skyframe_orbit.c
   ${ROOT}/components/skyframe_engine/skyframe_lifetime.c
   ${ROOT}/components/skyframe_engine/skyframe_forecast.c
+  ${ROOT}/components/skyframe_engine/skyframe_logbuf.c
   ${ROOT}/components/skyframe_config/skyframe_config.c
   ${ROOT}/components/skyframe_net/skyframe_net.c
   ${ROOT}/components/skyframe_net/skyframe_urls.c
@@ -79,6 +80,7 @@ target_include_directories(skyframe_sim PRIVATE
   ${ROOT}/components/skyframe_jpeg/include
   ${ROOT}/components/skyframe_portal/include
   ${ROOT}/components/skyframe_update/include
+  ${ROOT}/components/skyframe_log/include
   ${ROOT}/managed_components/espressif__cjson/cJSON)
 file(STRINGS "${ROOT}/version.txt" SKYFRAME_VERSION LIMIT_COUNT 1)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ROOT}/version.txt")   # a new version re-configures

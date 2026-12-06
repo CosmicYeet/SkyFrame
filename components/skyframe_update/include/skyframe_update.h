@@ -60,3 +60,7 @@ bool sf_update_take_news(char *version, size_t vcap, char *notes, size_t ncap);
 void sf_update_record_installed(const char *version, const char *notes);
 /* The last crash saved in flash, "skyframe_net at 0x4201a2b3", or false if none. */
 bool sf_update_crash_summary(char *out, size_t cap);
+/* The same crash in full for the log page, as lines: task, address, cause, the backtrace and
+   whether this firmware saved it. "pcs": the backtrace addresses alone, space-separated (for
+   addr2line). False if none. */
+bool sf_update_crash_report(char *out, size_t cap, char *pcs, size_t pcs_cap);

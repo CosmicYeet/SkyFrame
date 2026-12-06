@@ -256,7 +256,7 @@ static esp_err_t photo(httpd_req_t *r)
     esp_err_t e = sf_jpeg_read_file(path, &data, &len);
     sf_sd_end();
     if (e != ESP_OK) {
-        ESP_LOGW(TAG, "Birthday photo %s not sent: %s", file, esp_err_to_name(e));
+        ESP_LOGW(TAG, "A birthday photo wasn't sent: %s", esp_err_to_name(e));   /* (no names in the log) */
         return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "Not found");
     }
     httpd_resp_set_type(r, "image/jpeg");
@@ -341,7 +341,7 @@ static esp_err_t add(httpd_req_t *r)
     free(text); free(out); free(jpeg);
     if (!ok) return httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save");
     sf_sd_content_changed();          /* the birthday screen picks it up */
-    ESP_LOGI(TAG, "Saved birthday for %s", b.name);
+    ESP_LOGI(TAG, "Saved a birthday");
     return httpd_resp_sendstr(r, "OK");
 }
 

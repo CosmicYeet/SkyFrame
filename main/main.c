@@ -58,6 +58,7 @@
 #include "skyframe_wifi.h"
 #include "skyframe_portal.h"
 #include "skyframe_update.h"
+#include "skyframe_log.h"
 
 #define TAG "SkyFrame"
 #define AIRCRAFT_POLL_MS 20000U
@@ -781,6 +782,11 @@ static void test_action(sf_test_action_t a) {
     case SF_TEST_BACKUP:   /* the button shows how it goes */
         life_backup_requested=true; snprintf(life_backup_status,sizeof(life_backup_status),"Copying to the card..."); return;
     case SF_TEST_LIFE_RESET: life_reset(); return;   /* confirmed on the menu; the button shows how it goes */
+    case SF_TEST_LOG_LINES:   /* one of each colour, to check the log page and the USB serial port */
+        ESP_LOGI(TAG,"Test line from test mode: information (green)");
+        ESP_LOGW(TAG,"Test line from test mode: warning (yellow)");
+        ESP_LOGE(TAG,"Test line from test mode: error (red); nothing is wrong");
+        return;
     case SF_TEST_OWNER_BIRTHDAY: birthdays_preview(true); break;
     case SF_TEST_FAMILY_BIRTHDAY: bday_preview_index=0; birthdays_preview_family(0); break;
     default: break;
@@ -1004,6 +1010,15 @@ static void system_stats(uint32_t t, sf_system_stats_t *s) {
     else if(sf_update_pending_verify()) snprintf(s->update,sizeof(s->update),"v%s: new, settling in",sf_update_version());
     else snprintf(s->update,sizeof(s->update),"Checked nightly at %d AM",UPDATE_HOUR);
     snprintf(s->crash,sizeof(s->crash),"%s",crash_text);
+    sf_log_stats_t ls;
+    sf_log_stats(&ls);
+    if(ls.running)
+        snprintf(s->log,sizeof(s->log),"%lu KB  \xE2\x80\xA2  %lu error%s, %lu warning%s",(unsigned long)((ls.kept+1023)/1024),
+                 (unsigned long)ls.errors,ls.errors==1?"":"s",(unsigned long)ls.warnings,ls.warnings==1?"":"s");
+    else snprintf(s->log,sizeof(s->log),"Not kept (no memory)");
+    static const char *const usb_text[]={"Off","No computer connected","Connected  \xE2\x80\xA2  not opened","Open in a terminal"};
+    sf_usb_serial_state_t us_state=sf_usb_serial_state();
+    snprintf(s->usb_serial,sizeof(s->usb_serial),"%s",us_state<=SF_USB_SERIAL_OPEN?usb_text[us_state]:"--");
     iss_summary(s->iss,sizeof(s->iss));
     if(life) {
         char n[16];
@@ -2575,6 +2590,7 @@ static void lcd_init_task(void *arg) {
     vTaskDelete(NULL);
 }
 void app_main(void) {
+    sf_log_start();   /* the log page's copy of every line, and the previous run's last lines */
     /* NVS is initialized before Wi-Fi; no personal details built into firmware. */
     ESP_ERROR_CHECK(sf_config_nvs_init());
     sf_update_init(sf_planned_restart);   /* rollback bookkeeping and the crash report, first thing */
@@ -2582,6 +2598,12 @@ void app_main(void) {
     load_utc_offset();
     if(sf_config_nvs_load(&cfg)!=ESP_OK) {sf_config_defaults(&cfg);setup_mode=true;}
     else setup_mode=!cfg.wifi[0].ssid[0];
+    /* The Wi-Fi names are personal: the log page and USB copy show them as "<Wi-Fi>". (Saving
+       new settings restarts, so this list never goes stale.) */
+    const char *ssids[SF_WIFI_NETWORKS];
+    for(int i=0;i<SF_WIFI_NETWORKS;i++) ssids[i]=cfg.wifi[i].ssid;
+    sf_log_set_secrets(ssids,SF_WIFI_NETWORKS);
+    sf_log_set_ended(reset_reason_text());
 
     /* Preserve Waveshare's original order to honor shared LCD/SD lines. */
     I2C_Init();
@@ -2590,9 +2612,10 @@ void app_main(void) {
     ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
     Touch_Init();
     SD_Init();
-    /* Mounts the card for SkyFrame and enables USB file transfer on the native port. */
-    if(SD_Card) sf_sd_start(SD_Card);
-    else ESP_LOGW(TAG,"No microSD card detected; slideshow and offline plane photos unavailable");
+    /* Mounts the card for SkyFrame and enables USB file transfer on the native port, and the
+       log's USB serial port (that one with or without a card). */
+    sf_sd_start(SD_Card);
+    if(!SD_Card) ESP_LOGW(TAG,"No microSD card detected; slideshow and offline plane photos unavailable");
     LVGL_Init();
 
     skyframe_ui_init(lv_scr_act());

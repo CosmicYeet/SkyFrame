@@ -13,9 +13,20 @@
    so the two sides never write to the card at the same time. */
 #define SF_SD_ROOT "/sdcard"
 
-/* Mount an already-initialized card for SkyFrame and enable USB file transfer.
-   Call once at boot; card may be NULL (no card: SD features stay unavailable). */
+/* Mount an already-initialized card for SkyFrame and enable USB file transfer, plus the
+   USB serial port with the log (see skyframe_log.h). Call once at boot; card may be NULL
+   (no card: SD features stay unavailable; USB still starts, with an empty drive). */
 esp_err_t sf_sd_start(sdmmc_card_t *card);
+
+/* The log's USB serial port (started by sf_sd_start). */
+typedef enum {
+    SF_USB_SERIAL_OFF,          /* USB didn't start */
+    SF_USB_SERIAL_NO_COMPUTER,  /* nothing connected to the native USB port */
+    SF_USB_SERIAL_READY,        /* a computer is connected; no terminal has opened the port */
+    SF_USB_SERIAL_OPEN,         /* a terminal opened it (until the cable is pulled) */
+} sf_usb_serial_state_t;
+sf_usb_serial_state_t sf_usb_serial_state(void);
+void sf_usb_serial_start(void);   /* (sf_sd_start calls it) */
 
 /* Wrap every SkyFrame file operation: if sf_sd_begin() returns true the card is
    mounted and will stay mounted until sf_sd_end(). Keep these sections short. */

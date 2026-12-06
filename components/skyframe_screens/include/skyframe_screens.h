@@ -86,6 +86,7 @@ typedef enum {
     SF_TEST_UPDATE,   /* "Check for updates": not a timed test */
     SF_TEST_BACKUP,   /* "Copy log to card": not a timed test either */
     SF_TEST_LIFE_RESET,   /* "Reset all-time stats", sent only once its confirmation is accepted */
+    SF_TEST_LOG_LINES,    /* "Write test log lines": one info, warning and error line, for the log page */
     SF_TEST_RESTART, SF_TEST_EXIT, SF_TEST_COUNT,
     SF_TEST_STOP,         /* not a menu item: the badge was tapped, back to the menu */
     SF_TEST_NEXT          /* not a menu item: "Next birthday" during the family birthday test */
@@ -115,6 +116,8 @@ typedef struct {
     char backup[48];               /* the card copy alone: "Copying to the card..." */
     char lifecount[64];            /* for the reset's confirmation: "12,408 sightings of 6,912 aircraft" */
     char lifereset[48];            /* how a reset went: "All-time stats reset" ("" before one) */
+    char log[64];                  /* the log page's copy: "48 KB  *  2 errors, 5 warnings" */
+    char usb_serial[40];           /* the log on USB: "Open in a terminal", "No computer" */
 } sf_system_stats_t;
 void sf_test_menu_set_stats(const sf_system_stats_t *stats);
 void sf_screens_set_test_cb(void (*enter)(void), void (*action)(sf_test_action_t action));

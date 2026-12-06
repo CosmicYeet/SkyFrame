@@ -205,7 +205,7 @@ static esp_err_t page(httpd_req_t *r){
   "<label>These aircraft types<input name=alert_types maxlength=60 autocapitalize=characters spellcheck=false "
   "value=\"%s\" placeholder='B74*, A388'><span class=hint>ICAO type codes, separated by commas: B748 is a 747-8, "
   "B74* any 747, A388 an A380, C17 a C-17. Leave empty for none.</span></label></section>"
-  "<p class=sub style='text-align:center;margin-top:18px'>SkyFrame v%s &middot; <a href='/update'>Firmware update</a></p>"
+  "<p class=sub style='text-align:center;margin-top:18px'>SkyFrame v%s &middot; <a href='/update'>Firmware update</a> &middot; <a href='/log'>Log</a></p>"
   "<div class=bar><button type=submit>Save settings</button>"
   "<span class=hint>SkyFrame restarts after saving; this takes about 20 seconds.</span></div></form>",
   current->alert_flags&SF_ALERT_EMERGENCY?" checked":"",current->alert_flags&SF_ALERT_VIP?" checked":"",
@@ -307,6 +307,7 @@ esp_err_t sf_portal_start(sf_config_t *config,sf_portal_saved_cb callback){
  sf_photo_web_register(server);
  sf_birthday_web_register(server);
  sf_update_web_register(server);
+ sf_log_web_register(server);
  ESP_LOGI("skyframe","Setup AP %s available at http://192.168.4.1",access_name);
  return ESP_OK;
 }

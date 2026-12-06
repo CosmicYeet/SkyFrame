@@ -29,4 +29,5 @@ run routes     -Icomponents/skyframe_net/include -I$E/include -I$CJSON tests/tes
 run lifetime   -O1 -I$E/include tests/test_lifetime.c $E/skyframe_lifetime.c $E/skyframe_today.c
 run forecast   -I$E/include tests/test_forecast.c $E/skyframe_forecast.c
 run weather    -Icomponents/skyframe_net/include -I$CJSON tests/test_weather.c components/skyframe_net/skyframe_weather.c $CJSON/cJSON.c
+run logbuf     -Werror -I$E/include tests/test_logbuf.c $E/skyframe_logbuf.c
 echo "All unit tests passed"

@@ -125,6 +125,9 @@ espsecure generate-signing-key --version 2 --scheme rsa3072 ..\SkyFrame-signing-
 
 The first build downloads LVGL, esp_jpeg, cJSON, mDNS and TinyUSB through the component manager. Quit the monitor with `Ctrl+]` before flashing again.
 
+Can't reach the UART port once it's mounted? The log is also on **http://skyframe.local/log** and on a
+serial port on the native **USB** port (see [The log](#the-log)).
+
 **2. Connect it to Wi-Fi.** On first start the screen shows a QR code. Scan it to join the `SkyFrame-XXXX` setup network, then scan the second code (or open **http://192.168.4.1**). Enter your 2.4 GHz Wi-Fi and the radar's center coordinates. SkyFrame restarts and joins your network.
 
 **3. Prepare the microSD card** (optional, see [microSD card](#microsd-card)) for photos, plane pictures and birthdays.
@@ -195,6 +198,7 @@ On the home Wi-Fi, open **http://skyframe.local** (or the IP address shown on th
 | **Photos** `/photos` | Add photos from a phone or computer (rotated and cropped in the browser), remove photos |
 | **Birthdays** `/birthdays` | Add or remove people, set photos, mark the owner and write their birthday message |
 | **Firmware update** `/update` | Install a signed `SkyFrame.bin` from a computer on the same Wi-Fi |
+| **Log** `/log` | The log, live, plus how the last run ended and the last crash (see [The log](#the-log)) |
 
 The settings screen on the device shows a QR code that opens these pages. If your phone isn't on the same Wi-Fi, *Other Wi-Fi* shows a code that joins SkyFrame's own network instead.
 
@@ -221,7 +225,16 @@ A reset of the all-time log (test mode) renames the card's copy to `alltime-befo
 | **Plane type photos** | About 190 types from Wikipedia: `python tools/prepare_plane_photos.py F:\planes`. SkyFrame lists every type it sees without a photo in `planes/missing.txt`; now and then run `python tools/prepare_plane_photos.py F:\planes --missing` to fetch those too (it searches Wikipedia by the aircraft's description and takes found types off the list) |
 | **Birthdays** | Copy `tools/birthdays.example.txt` to `/birthdays.txt`, one line per person: `Name, YYYY-MM-DD, photo.jpg`, and `owner` on the device owner's line. Square photos in `/birthdays/` look best |
 
-**USB file transfer:** plug the board's native **USB** port (not "UART") into a computer and the card appears as a drive (or tap **USB** in the pull-down panel). SkyFrame shows "USB file transfer" and stays off the card. When you're done, eject the drive on the computer (SkyFrame takes the card back by itself and picks up the changes), or tap **Done** on SkyFrame.
+**USB file transfer:** plug the board's native **USB** port (not "UART") into a computer and the card appears as a drive, *SkyFrame microSD card* (or tap **USB** in the pull-down panel). SkyFrame shows "USB file transfer" and stays off the card. When you're done, eject the drive on the computer (SkyFrame takes the card back by itself and picks up the changes), or tap **Done** on SkyFrame. The same port also has a serial port with the log (see [The log](#the-log)); without a card, the drive is empty.
+
+## The log
+
+Everything SkyFrame logs still goes to the **UART** port as always. For when that port can't be reached, a copy is kept in memory (the last 192 KB) and shown two more ways:
+
+- **http://skyframe.local/log** on the home Wi-Fi: the log, live, coloured (red errors, yellow warnings), with Pause, Download, Copy, a search box and *Errors and warnings only*. Below it, **how the last run ended** (its last lines, kept through a crash or restart but not a power cut) and **the last crash** saved in flash, with its backtrace and the `addr2line` command that turns it into file and line numbers.
+- **A serial port on the native USB port**, next to the drive (*SkyFrame log*). Open it at any speed, for example `idf.py -p COM5 monitor` or PuTTY; each time it is opened it starts from the beginning of the log, then follows live. Nothing typed into it is read.
+
+Saved Wi-Fi names show as `<Wi-Fi>` in both, and SkyFrame doesn't log people's names or birthday photo names.
 
 ## Test mode
 
@@ -251,9 +264,10 @@ Hold any screen for 5 s to open settings, then hold the settings screen's backgr
 | Check for updates | Checks for a newer version now and installs it; the button shows the result or the progress | |
 | Copy log to card | Copies the all-time log to the microSD card now | |
 | Reset all-time stats | Deletes the all-time log, after a confirmation (the card's copy is kept, renamed) | |
+| Write test log lines | Logs one information, warning and error line, to check the [log page](#the-log) and the USB serial port | |
 | Restart | Restarts SkyFrame | |
 
-The **System** panel shows CPU load per core, free memory, chip temperature, battery voltage, microSD space, Wi-Fi signal and channel, IP address, uptime, start count, the reason for the last restart, the last saved crash, the update status, and the all-time log's size and last card copy. Tap the yellow **TEST** banner to stop a test early. Previews change nothing; the **Device** buttons (updates, card copy, reset, restart) are real.
+The **System** panel shows CPU load per core, free memory, chip temperature, battery voltage, microSD space, Wi-Fi signal and channel, IP address, uptime, start count, the reason for the last restart, the last saved crash, the update status, the all-time log's size and last card copy, the log's size with its error and warning counts, and whether the USB serial port is open. Tap the yellow **TEST** banner to stop a test early. Previews change nothing; the **Device** buttons (updates, card copy, reset, restart) are real.
 
 The serial log adds a line every 30 s with CPU load, free memory and frame timing (frames per second, drawing time per frame), and every 5 minutes the stack each task has left: useful for comparing builds on the device.
 
@@ -322,7 +336,8 @@ GitHub shows both as interactive 3D models: open a file to rotate it.
 | `components/skyframe_screens` | Weather and alerts, slideshow, verse, birthdays, Today's sky, settings and test screens, pull-down panel, banners, screen transitions, startup screen |
 | `components/skyframe_net` | HTTPS: adsb.fi, Open-Meteo, National Weather Service, adsbdb, BibleGateway, photo downloads |
 | `components/skyframe_portal`, `skyframe_config` | Wi-Fi, web pages, settings in NVS |
-| `components/skyframe_storage` | microSD ownership and USB mass storage |
+| `components/skyframe_storage` | microSD ownership, USB mass storage and the log's USB serial port |
+| `components/skyframe_log` | The log's copy for the log page and USB (the previous run's tail in RTC memory) |
 | `components/skyframe_update` | Over-the-air updates, rollback, crash reports |
 | `components/skyframe_photoplayer`, `skyframe_jpeg` | Background photo decoding and scaling |
 | `tools/` | Photo preparation scripts, icon and banner generators, `release.ps1` |

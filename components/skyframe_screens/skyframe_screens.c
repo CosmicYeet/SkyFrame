@@ -363,17 +363,31 @@ static void icon_draw(lv_event_t *e) {
                       cx + (st[i].f2 * fx + st[i].s2 * sx) * k, cy + (st[i].f2 * fy + st[i].s2 * sy) * k);
         break;
     }
-    case ICON_DROP: {    /* round bottom narrowing to a point at the top */
+    case ICON_DROP: {    /* teardrop: a wide, smooth disc for the bottom under a pointed top whose
+                            sides curve in slightly toward a sharp tip, so at small sizes it can't read as a diamond */
+        lv_color_t blue = lv_color_hex(0x6EB6FF);
+        float r = s * 0.3f, by = (float)a.y2 - r, ay = (float)a.y1;   /* inside the box, about 3:5 */
+        float half = acosf(r / (by - ay));            /* where the sides meet the disc, from straight up */
+        float tx = sinf(half) * r, ty = by - cosf(half) * r;
+        icon_disc(ctx, blue, cx, by, r);
         lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
-        d.bg_color = lv_color_hex(0x6EB6FF); d.bg_opa = icon_opa;
-        float r = s * 0.32f, by = cy + s * 0.16f;
-        lv_point_t p[14];
+        d.bg_color = blue; d.bg_opa = icon_opa;
+        enum { SIDE = 4 };
+        lv_point_t p[2 * SIDE + 4];
         int n = 0;
-        p[n++] = (lv_point_t){(lv_coord_t)lroundf(cx), (lv_coord_t)lroundf(cy - s * 0.5f)};
-        for (int k = 0; k <= 12; k++) {   /* from 30 degrees above the right, round the bottom */
-            float ang = (-30.f + 240.f * (float)k / 12.f) * 3.14159265f / 180.f;
-            p[n++] = (lv_point_t){(lv_coord_t)lroundf(cx + cosf(ang) * r), (lv_coord_t)lroundf(by + sinf(ang) * r)};
-            if (n >= 14) break;
+        p[n++] = (lv_point_t){(lv_coord_t)lroundf(cx), (lv_coord_t)lroundf(ay)};
+        for (int k = 1; k <= SIDE; k++) {   /* the right side: tip to tangent point, slightly concave */
+            float t = (float)k / (float)(SIDE + 1), u = 1.f - t;
+            float qx = 2.f * u * t * tx * 0.4f + t * t * tx, qy = u * u * ay + 2.f * u * t * (ay + (ty - ay) * 0.5f) + t * t * ty;
+            p[n++] = (lv_point_t){(lv_coord_t)lroundf(cx + qx), (lv_coord_t)lroundf(qy)};
+        }
+        p[n++] = (lv_point_t){(lv_coord_t)lroundf(cx + tx), (lv_coord_t)lroundf(ty)};
+        p[n++] = (lv_point_t){(lv_coord_t)lroundf(cx), (lv_coord_t)lroundf(by)};
+        p[n++] = (lv_point_t){(lv_coord_t)lroundf(cx - tx), (lv_coord_t)lroundf(ty)};
+        for (int k = SIDE; k >= 1; k--) {   /* the left side, mirrored, back up to the tip */
+            float t = (float)k / (float)(SIDE + 1), u = 1.f - t;
+            float qx = 2.f * u * t * tx * 0.4f + t * t * tx, qy = u * u * ay + 2.f * u * t * (ay + (ty - ay) * 0.5f) + t * t * ty;
+            p[n++] = (lv_point_t){(lv_coord_t)lroundf(cx - qx), (lv_coord_t)lroundf(qy)};
         }
         lv_draw_polygon(ctx, &d, p, (uint16_t)n);
         break;
@@ -476,7 +490,7 @@ static void build_weather(lv_obj_t *parent) {
         lv_obj_set_flex_align(head, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(head, 4, 0);
         if (i == CHIP_RAIN) {
-            drawn_icon(head, ICON_DROP, 12);
+            drawn_icon(head, ICON_DROP, 16);
             text_label(head, "RAIN", MUTED, &lv_font_montserrat_12);
             continue;
         }
@@ -1827,18 +1841,19 @@ void sf_setup_show(bool show,const sf_setup_info_t *info){
 #define LIST_W 340
 enum { TILE_CPU, TILE_RAM, TILE_TEMP, TILE_COUNT };
 enum { ROW_RAM_LOW, ROW_BLOCK, ROW_PSRAM, ROW_SD, ROW_BATTERY, ROW_WIFI, ROW_IP, ROW_UPTIME,
-       ROW_BOOTS, ROW_RESET, ROW_CRASH, ROW_CLOCK, ROW_VERSION, ROW_UPDATE, ROW_ISS, ROW_LIFELOG, ROW_COUNT };
+       ROW_BOOTS, ROW_RESET, ROW_CRASH, ROW_CLOCK, ROW_VERSION, ROW_UPDATE, ROW_ISS, ROW_LIFELOG, ROW_LOG, ROW_USB,
+       ROW_COUNT };
 
 static lv_obj_t *test_root, *test_list, *test_badge, *web_note, *test_version;
 /* "Check for updates": once tapped, its label shows the check as it goes (the System
    panel's Updates row is far up the list). */
-static lv_obj_t *update_button_label, *backup_button_label;
+static lv_obj_t *update_button_label, *backup_button_label, *log_button_label;
 static bool update_tapped, backup_tapped;
 /* "Reset all-time stats": nothing happens until it is confirmed on a card over the menu. */
 static lv_obj_t *reset_button_label, *reset_confirm;
 static bool reset_tapped;
 static void reset_confirm_open(void);
-static lv_obj_t *tile_value[TILE_COUNT], *row_value[ROW_COUNT], *web_row;
+static lv_obj_t *tile_value[TILE_COUNT], *row_value[ROW_COUNT], *web_row, *web_log_row;
 static sf_system_stats_t test_stats;
 static bool have_test_stats;
 static void apply_stats(void);
@@ -1847,6 +1862,7 @@ static void test_clicked(lv_event_t *e){
     if(a==SF_TEST_LIFE_RESET){reset_confirm_open();return;}   /* sent from the card's Delete */
     if(a==SF_TEST_UPDATE&&update_button_label){update_tapped=true;set_text(update_button_label,"Checking for updates...");}
     if(a==SF_TEST_BACKUP&&backup_button_label){backup_tapped=true;set_text(backup_button_label,"Copying to the card...");}
+    if(a==SF_TEST_LOG_LINES&&log_button_label)set_text(log_button_label,"Written  \xE2\x80\xA2  see skyframe.local/log");
     if(on_test_action)on_test_action(a);
 }
 /* Flex container spanning the list width. */
@@ -1965,7 +1981,8 @@ static void build_test_menu(void){
         [ROW_RAM_LOW]="Lowest free RAM",[ROW_BLOCK]="Largest RAM block",[ROW_PSRAM]="PSRAM",
         [ROW_SD]="microSD",[ROW_BATTERY]="Battery",[ROW_WIFI]="Wi-Fi",[ROW_IP]="IP address",
         [ROW_UPTIME]="Running for",[ROW_BOOTS]="Times started",[ROW_RESET]="Last restart",
-        [ROW_CRASH]="Last crash",[ROW_CLOCK]="Processor",[ROW_VERSION]="Built",[ROW_UPDATE]="Updates",[ROW_ISS]="Space station",[ROW_LIFELOG]="All-time log"};
+        [ROW_CRASH]="Last crash",[ROW_CLOCK]="Processor",[ROW_VERSION]="Built",[ROW_UPDATE]="Updates",[ROW_ISS]="Space station",[ROW_LIFELOG]="All-time log",
+        [ROW_LOG]="Log",[ROW_USB]="USB serial"};
     for(int i=0;i<ROW_COUNT;i++)row_value[i]=stat_row(c,row_names[i],WHITE);
 
     section(test_list,"WEB PAGES",ACCENT_GREEN);
@@ -1973,6 +1990,9 @@ static void build_test_menu(void){
     lv_obj_t *v=stat_row(c,"Address",ACCENT_GREEN);   /* the other pages are linked from it */
     lv_label_set_text(v,"skyframe.local");
     web_row=lv_obj_get_parent(v);
+    v=stat_row(c,"Log",ACCENT_GREEN);         /* the live log, for when the cable can't reach */
+    lv_label_set_text(v,"skyframe.local/log");
+    web_log_row=lv_obj_get_parent(v);
     web_note=text_label(c,"Not on the home Wi-Fi yet. Join the SkyFrame setup network and open http://192.168.4.1",
                         MUTED,LV_FONT_DEFAULT);
     lv_obj_set_width(web_note,LV_PCT(100));
@@ -1986,6 +2006,7 @@ static void build_test_menu(void){
     reset_tapped=false;
     reset_button_label=test_button(test_list,SF_TEST_LIFE_RESET,LV_SYMBOL_TRASH,"Reset all-time stats",
                                    lv_color_hex(0xFF8A80),lv_color_hex(0xFF6B6B),true);
+    log_button_label=test_button(test_list,SF_TEST_LOG_LINES,LV_SYMBOL_LIST,"Write test log lines",ACCENT_GREEN,ACCENT_GREEN,true);
     test_button(test_list,SF_TEST_RESTART,LV_SYMBOL_REFRESH,"Restart SkyFrame",lv_color_hex(0xFF8A80),
                 lv_color_hex(0xFF6B6B),true);
 
@@ -2059,7 +2080,7 @@ void sf_test_menu_show(bool show){
     if(show){if(screens_parent){sf_lvmem_prefer_psram(true);build_test_menu();sf_lvmem_prefer_psram(false);
                                 lv_obj_clear_flag(test_root,LV_OBJ_FLAG_HIDDEN);}}
     else{lv_obj_del_async(test_root);test_root=NULL;update_button_label=NULL;update_tapped=false;backup_button_label=NULL;backup_tapped=false;
-         reset_button_label=NULL;reset_tapped=false;reset_confirm=NULL;}   /* the card goes with the menu */
+         reset_button_label=NULL;reset_tapped=false;reset_confirm=NULL;log_button_label=NULL;}   /* the card goes with the menu */
 }
 static void apply_stats(void){
     if(!test_root||!have_test_stats)return;
@@ -2101,13 +2122,15 @@ static void apply_stats(void){
     set_text(row_value[ROW_CRASH],s->crash[0]?s->crash:"None saved");
     set_text(row_value[ROW_ISS],s->iss[0]?s->iss:"--");
     set_text(row_value[ROW_LIFELOG],s->lifelog[0]?s->lifelog:"--");
+    set_text(row_value[ROW_LOG],s->log[0]?s->log:"--");
+    set_text(row_value[ROW_USB],s->usb_serial[0]?s->usb_serial:"--");
     if(backup_tapped&&backup_button_label&&s->backup[0])set_text(backup_button_label,s->backup);
     if(reset_tapped&&reset_button_label&&s->lifereset[0])set_text(reset_button_label,s->lifereset);
     set_text(test_version,s->version);
 
     /* Web pages: the address on the home Wi-Fi, otherwise how to reach setup. */
-    if(s->ip[0]){lv_obj_clear_flag(web_row,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(web_note,LV_OBJ_FLAG_HIDDEN);}
-    else{lv_obj_add_flag(web_row,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(web_note,LV_OBJ_FLAG_HIDDEN);}
+    if(s->ip[0]){lv_obj_clear_flag(web_row,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(web_log_row,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(web_note,LV_OBJ_FLAG_HIDDEN);}
+    else{lv_obj_add_flag(web_row,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(web_log_row,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(web_note,LV_OBJ_FLAG_HIDDEN);}
 }
 void sf_test_menu_set_stats(const sf_system_stats_t *stats){
     if(!stats)return;
