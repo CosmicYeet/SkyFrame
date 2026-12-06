@@ -393,8 +393,9 @@ bool sf_lifetime_day_ok(const sf_lifetime_t *l, uint16_t day, uint16_t ref_day, 
     if (gap >= -1 && gap <= 1) { if (j) j->seen = 0; return true; }
     if (!j) return false;
     if (j->day != day) { j->day = day; j->seen = 0; }
-    if (j->seen < SF_LIFE_JUMP_CONFIRM) j->seen++;
-    return j->seen >= SF_LIFE_JUMP_CONFIRM;
+    uint16_t need = gap > SF_LIFE_FAR_DAYS ? SF_LIFE_JUMP_CONFIRM_FAR : SF_LIFE_JUMP_CONFIRM;
+    if (j->seen < need) j->seen++;
+    return j->seen >= need;
 }
 
 unsigned sf_lifetime_observe(sf_lifetime_t *l, const sf_plane_t *p, uint16_t day,
@@ -417,7 +418,7 @@ unsigned sf_lifetime_observe(sf_lifetime_t *l, const sf_plane_t *p, uint16_t day
     if (!counted && !room) l->no_room = true;
     if (!counted && room) {
         const sf_life_type_t *t = sf_lifetime_type(l, type);
-        if (type[0] && p->aircraft_type[0] && (!t || !t->desc[0])) {   /* the type's name, once */
+        if (type[0] && p->aircraft_type[0] && (t ? !t->desc[0] : l->type_count < SF_LIFE_MAX_TYPES)) {   /* the type's name, once */
             rec_begin(&out[n], SF_LIFE_DESC);
             put_text(out[n].b + 4, 4, type);
             put_text(out[n].b + 8, 20, p->aircraft_type);

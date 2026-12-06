@@ -50,6 +50,10 @@ CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 # run about 3-4 times faster on the curve maths; no RAM cost.
 CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM=y
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# Wi-Fi code out of internal RAM (~18 KB more heap there): the IRAM options only speed up
+# throughput, and SkyFrame's downloads are small. The code runs from PSRAM instead.
+# CONFIG_ESP_WIFI_IRAM_OPT is not set
+# CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
 # A browser on the web pages keeps up to ~7 connections open; with the web server's own and
 # mDNS, the default 10 left none for the HTTPS fetches (air traffic, weather).
 CONFIG_LWIP_MAX_SOCKETS=16

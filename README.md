@@ -74,7 +74,7 @@ A daily summary in the rotation: how many planes passed, a photo of the **rarest
 <td valign="top">
 
 ### 🔔 Sighting alerts
-A banner with a pulse around the rim pops up over any screen for **emergencies, Air Force One and VIP flights, military aircraft** and the types you pick (any 747 by default). A shorter **"Overhead now"** card appears when a plane passes within about a mile. Tap either to see it on the radar. **Space station passes:** when the ISS will be visible overhead (dark sky, station in sunlight, at least 20° up), a card says when and where to look ("ISS TONIGHT: 6:06 PM, from the northwest", then which way it crosses), and again 5 minutes before.
+A banner with a pulse around the rim pops up over any screen for **emergencies, Air Force One and VIP flights, military aircraft** and the types you pick (any 747 by default). A shorter **"Overhead now"** card appears when a plane passes within about a mile. Tap either to see it on the radar. **Space station passes:** when the ISS will be visible overhead (dark sky, station in sunlight, at least 20° up), a card says when and where to look ("ISS TONIGHT: 6:06 PM, from the northwest", then which way it crosses), and again 5 minutes before (once per pass; orbits more than two weeks old aren't used).
 
 </td>
 </tr>
@@ -268,7 +268,7 @@ Hold any screen for 5 s to open settings, then hold the settings screen's backgr
 
 The **System** tab shows its numbers as chips: CPU load per core, free and lowest internal RAM, the largest free block, free PSRAM, chip temperature, Wi-Fi signal, time running, times started, free card space and the log's error and warning counts (gold or red when worth a look). Under them: the web address and IP, the USB serial port, the reason for the last restart, the last saved crash, the next visible space station pass, and the battery voltage when there is a battery. Tap the yellow **TEST** banner to stop a test early.
 
-The serial log adds a line every 30 s with CPU load, free memory and frame timing (frames per second, drawing time per frame), and every 5 minutes the stack each task has left: useful for comparing builds on the device. Each new low point of internal RAM (under 24 KB) gets a `ramwatch` warning naming the screen and what was busy (a download and its site, a picture decode, a transition, an update or the card copy), and a memory request that fails outright is logged with its size.
+The serial log adds a line every 30 s with CPU load, free memory and frame timing (frames per second, drawing time per frame), and every 5 minutes the stack each task has left: useful for comparing builds on the device. Each new low point of internal RAM (under 24 KB) gets a `ramwatch` warning naming the screen and what was busy (a download and its site, a picture decode, a transition, an update or the card copy), and a memory request that fails outright is logged with its size (the SD card driver's DMA buffer, which it retries smaller, is only an info line).
 
 </details>
 
@@ -358,7 +358,8 @@ GitHub shows both as interactive 3D models: open a file to rotate it.
   buffers in PSRAM it needed a copy in internal RAM for every block, and downloads failed when that ran low.
 - Arcs are drawn with a copy of LVGL 8.2's arc routine that fixes a crash: for an arc as thick as its
   radius (a filled wedge, a dot) LVGL freed a mask it had never set up. The pixels are LVGL's.
-- Screen transitions start from a copy of the panel's frame buffer (one memory copy) and redraw only what changes where they can, such as the slice the sweep passes over.
+- Screen transitions start from a copy of the panel's frame buffer (one memory copy) and redraw only what changes: the slice the sweep passes over, the ring the ping, sunrise, confetti and stamp edges cross.
+- Wi-Fi's own code runs from PSRAM rather than internal RAM (its IRAM speed options are off): about 18 KB more internal RAM for HTTPS, at a throughput SkyFrame's small downloads never need.
 
 </details>
 

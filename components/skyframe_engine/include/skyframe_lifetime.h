@@ -86,6 +86,10 @@ unsigned sf_lifetime_observe(sf_lifetime_t *l, const sf_plane_t *p, uint16_t day
    within a day, or without one after the clock has said it SF_LIFE_JUMP_CONFIRM checks
    in a row (`j` keeps track; zero it to start). */
 #define SF_LIFE_JUMP_CONFIRM 30   /* traffic updates: about 10 minutes */
+/* More than a month ahead with nothing to check against: a bad clock is far more likely than a
+   month switched off, and believing it would stop the counting until that date. About 6 hours. */
+#define SF_LIFE_FAR_DAYS 31
+#define SF_LIFE_JUMP_CONFIRM_FAR 1080
 typedef struct { uint16_t day, seen; } sf_life_jump_t;
 bool sf_lifetime_day_ok(const sf_lifetime_t *l, uint16_t day, uint16_t ref_day, sf_life_jump_t *j);
 /* Mark pages shown (a META record: write it to the journal too). */

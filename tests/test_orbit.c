@@ -59,6 +59,12 @@ int main(void)
         from = p.end + 60;
     }
     assert(found > 0);                                         /* 39 N sees the ISS most weeks */
+    {   /* elements too old (or from the future) to trust: no pass at all */
+        sf_pass_t p;
+        double day = 86400.0;
+        assert(!sf_orbit_next_pass(&o, 39.15, -76.70, (time_t)(o.epoch_unix + (SF_ORBIT_MAX_AGE_DAYS + 1) * day), 72, 10.0, &p) && !p.valid);
+        assert(!sf_orbit_next_pass(&o, 39.15, -76.70, (time_t)(o.epoch_unix - (SF_ORBIT_MAX_AGE_DAYS + 1) * day), 72, 10.0, &p));
+    }
 
     assert(!strcmp(sf_compass_word(0), "north") && !strcmp(sf_compass_word(359), "north"));
     assert(!strcmp(sf_compass_word(44), "northeast") && !strcmp(sf_compass_word(315), "northwest"));

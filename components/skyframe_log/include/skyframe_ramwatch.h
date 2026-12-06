@@ -25,5 +25,6 @@ void sf_busy_mark(sf_busy_t what);    /* was busy just now (no end) */
 /* The download's host, for the log ("api.open-meteo.com"): never the rest of the address,
    which carries the location. */
 void sf_busy_https_url(const char *url);
-/* `where`: what is on screen, e.g. "radar" or "weather + forecast". UI task only. */
-void sf_ramwatch_check(const char *where);
+/* `where` says what is on screen, e.g. "radar" or "weather + forecast"; called only when a
+   low point is logged. UI task only. */
+void sf_ramwatch_check(const char *(*where)(void));

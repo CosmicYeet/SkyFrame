@@ -320,11 +320,17 @@ int main(void) {
         assert(sf_lifetime_day_ok(c, 2000, 0, &j) && sf_lifetime_day_ok(c, 2001, 0, &j));   /* midnight */
         assert(sf_lifetime_day_ok(c, 1999, 0, &j));                                     /* a time zone back */
         assert(!sf_lifetime_day_ok(c, 0, 0, &j) && !sf_lifetime_day_ok(c, 2400, 0, NULL));
-        for (int i = 1; i < SF_LIFE_JUMP_CONFIRM; i++) assert(!sf_lifetime_day_ok(c, 2400, 0, &j));
-        assert(sf_lifetime_day_ok(c, 2400, 0, &j));                                     /* it held: believed */
+        for (int i = 1; i < SF_LIFE_JUMP_CONFIRM; i++) assert(!sf_lifetime_day_ok(c, 2020, 0, &j));
+        assert(sf_lifetime_day_ok(c, 2020, 0, &j));                                     /* held 10 min: believed */
         j = (sf_life_jump_t){0};
-        for (int i = 0; i < SF_LIFE_JUMP_CONFIRM - 1; i++) assert(!sf_lifetime_day_ok(c, 2400 + (i & 1), 0, &j));
-        assert(!sf_lifetime_day_ok(c, 2400, 0, &j));                                    /* it kept changing */
+        for (int i = 0; i < SF_LIFE_JUMP_CONFIRM - 1; i++) assert(!sf_lifetime_day_ok(c, 2020 + (i & 1), 0, &j));
+        assert(!sf_lifetime_day_ok(c, 2020, 0, &j));                                    /* it kept changing */
+        j = (sf_life_jump_t){0};   /* a year ahead: hours, not minutes */
+        for (int i = 1; i < SF_LIFE_JUMP_CONFIRM_FAR; i++) assert(!sf_lifetime_day_ok(c, 2400, 0, &j));
+        assert(sf_lifetime_day_ok(c, 2400, 0, &j));
+        j = (sf_life_jump_t){0};   /* a month back is not "far": that's the clock coming right */
+        for (int i = 1; i < SF_LIFE_JUMP_CONFIRM; i++) assert(!sf_lifetime_day_ok(c, 1900, 0, &j));
+        assert(sf_lifetime_day_ok(c, 1900, 0, &j));
         assert(sf_lifetime_day_ok(c, 2007, 2007, &j) && sf_lifetime_day_ok(c, 2008, 2007, &j));   /* a week off: the weather agrees */
         assert(!sf_lifetime_day_ok(c, 2400, 2007, &j) && !sf_lifetime_day_ok(c, 2000, 2007, &j)); /* it doesn't */
         sf_lifetime_t *empty = new_log();

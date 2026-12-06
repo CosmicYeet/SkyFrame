@@ -137,7 +137,7 @@ static void process(const char *start,const char *end,double hlat,double hlon,do
  str_field(start,end,"desc",p.aircraft_type,sizeof(p.aircraft_type));
  if(!p.aircraft_type[0])str_field(start,end,"t",p.aircraft_type,sizeof(p.aircraft_type));
  if(!p.aircraft_type[0])strcpy(p.aircraft_type,"Unknown aircraft");
- double v=0;if(number_field(start,end,"alt_baro",&v)||number_field(start,end,"alt_geom",&v)){p.has_altitude=true;p.altitude_ft=(int)lround(v);}
+ double v=0;if(number_field(start,end,"alt_baro",&v)||number_field(start,end,"alt_geom",&v)){p.has_altitude=true;p.altitude_ft=(int)lround(fmax(-2000.0,fmin(v,200000.0)));}
  const char *alt=NULL,*altend=NULL;
  if(field(start,end,"alt_baro",&alt,&altend)&&altend-alt==8&&!memcmp(alt,"\"ground\"",8))p.on_ground=true;
  str_field(start,end,"r",p.registration,sizeof(p.registration));
@@ -148,13 +148,14 @@ static void process(const char *start,const char *end,double hlat,double hlon,do
  str_field(start,end,"category",p.category,sizeof(p.category));
  str_field(start,end,"emergency",p.emergency,sizeof(p.emergency));
  if(number_field(start,end,"dbFlags",&v)&&v>=0&&v<256)p.db_flags=(unsigned)v;
- if(number_field(start,end,"baro_rate",&v)||number_field(start,end,"geom_rate",&v)){p.vert_rate_fpm=(int)lround(v);p.has_vert_rate=true;}
+ if(number_field(start,end,"baro_rate",&v)||number_field(start,end,"geom_rate",&v)){p.vert_rate_fpm=(int)lround(fmax(-30000.0,fmin(v,30000.0)));p.has_vert_rate=true;}
  if(number_field(start,end,"gs",&v)){p.speed_knots=(float)v;p.has_speed=true;}
  /* Pressure altitude dips below zero near the field on high-pressure days. Slow means
     taxiing or parked; a fast one is just above the runway (shown as "near ground"). */
  if(!p.on_ground&&p.has_altitude&&p.altitude_ft<0&&(!p.has_speed||p.speed_knots<60.f))p.on_ground=true;
  if(number_field(start,end,"track",&v)||number_field(start,end,"true_heading",&v)){
-  p.heading_deg=(float)fmod(v+360.0,360.0);p.has_heading=true;
+  double h=fmod(v,360.0);if(h<0)h+=360.0;   /* any angle, even below -360 */
+  p.heading_deg=(float)h;p.has_heading=true;
  }
  if(counted&&!p.on_ground){   /* in the air; nearest kept when there are more than fit */
   if(tally->count<tally->cap)tally->planes[tally->count++]=p;

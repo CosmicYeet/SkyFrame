@@ -142,6 +142,27 @@ static int format_line(const sf_birthday_t *b, char *out, size_t cap)
     format_date(b, date, sizeof(date));
     return snprintf(out, cap, "%s, %s%s%s%s\n", b->name, date, b->photo[0] ? ", " : "", b->photo, b->owner ? ", owner" : "");
 }
+/* The line as written, without its "owner" field: the parsed copy has its accents folded
+   ("José" -> "Jose"), so it isn't written back. */
+static void drop_owner(const char *line, char *out, size_t cap)
+{
+    size_t n = 0;
+    out[0] = 0;
+    for (const char *f = line; ; ) {
+        const char *end = strchr(f, ',');
+        size_t len = end ? (size_t)(end - f) : strlen(f);
+        const char *a = f, *b = f + len;
+        while (a < b && isspace((unsigned char)*a)) a++;
+        while (b > a && isspace((unsigned char)b[-1])) b--;
+        if (!((size_t)(b - a) == 5 && !strncasecmp(a, "owner", 5))) {
+            int k = snprintf(out + n, cap - n, "%s%.*s", f == line ? "" : ",", (int)len, f);
+            if (k < 0 || (size_t)k >= cap - n) break;
+            n += (size_t)k;
+        }
+        if (!end) break;
+        f = end + 1;
+    }
+}
 /* Whole file into a PSRAM buffer (empty if missing). Card must be held. *whole is false
    when the file is longer than FILE_MAX: the text then ends at the last complete line, and
    it must not be written back (everything past the limit would be lost). */
@@ -302,7 +323,7 @@ static esp_err_t add(httpd_req_t *r)
             sf_birthday_t e;
             bool person = sf_birthday_parse_line(line, &e);
             if (person && same_person(&e, &b)) { snprintf(b.photo, sizeof(b.photo), "%s", e.photo); continue; }
-            if (person && b.owner && e.owner) { e.owner = false; char l[200]; format_line(&e, l, sizeof(l)); out_add(out, &n, &over, "%s", l); continue; }
+            if (person && b.owner && e.owner) { char l[200]; drop_owner(line, l, sizeof(l)); out_add(out, &n, &over, "%s\n", l); continue; }
             out_add(out, &n, &over, "%s\n", line);   /* comments, message, others: as-is */
         }
         if (jpeg) {

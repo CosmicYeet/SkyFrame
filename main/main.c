@@ -221,7 +221,7 @@ static void tick_iss_orbit(app_msg_t *msg, uint32_t now, uint32_t *next_tle, uin
             *next_tle=now+60000U;                   /* the saved one's age is unknown until the clock is set */
         } else {
             uint8_t *text=NULL; size_t len=0;
-            static sf_orbit_t fresh;          /* a bad download must not replace the saved orbit */
+            sf_orbit_t fresh;                 /* a bad download must not replace the saved orbit */
             bool ok=sf_net_get_bytes(ISS_TLE_URL,2048,&text,&len)==ESP_OK && sf_orbit_parse_text((const char *)text,len,&fresh);
             if(ok) iss_orbit=fresh;
             if(ok && utc>1700000000) iss_cache_save((const char *)text,len,utc);
@@ -878,10 +878,14 @@ static void log_resources(uint32_t t) {
         TaskStatus_t *ts=heap_caps_malloc(40*sizeof(TaskStatus_t),MALLOC_CAP_SPIRAM);
         if(ts) {
             UBaseType_t n=uxTaskGetSystemState(ts,40,NULL);
-            char line[480]; size_t len=0;
-            for(UBaseType_t i=0;i<n&&len<sizeof(line)-40;i++)
-                len+=snprintf(line+len,sizeof(line)-len,"%s%s %u",len?", ":"",ts[i].pcTaskName,(unsigned)ts[i].usStackHighWaterMark);
-            ESP_LOGI(TAG,"Stack never used (bytes): %s",line);
+            for(UBaseType_t from=0,part=1;from<n;part++) {
+                char line[240]; size_t len=0;
+                while(from<n && len<sizeof(line)-40) {
+                    len+=snprintf(line+len,sizeof(line)-len,"%s%s %u",len?", ":"",ts[from].pcTaskName,(unsigned)ts[from].usStackHighWaterMark);
+                    from++;
+                }
+                ESP_LOGI(TAG,"Stack never used (bytes)%s %s",part>1?", more:":":",line);
+            }
             free(ts);
         }
     }
@@ -966,13 +970,14 @@ static void system_stats(uint32_t t, sf_system_stats_t *s) {
 }
 
 /* Internal RAM watch: each new low point, with what was on screen (see skyframe_ramwatch.h). */
-static void ram_watch(void) {
+static const char *ram_watch_where(void) {   /* built only when there is a line to log */
     static const char *const names[SF_SCREEN_COUNT]={"radar","weather","photos","verse","birthday","today","lifetime"};
-    char where[64];
+    static char where[64];
     snprintf(where,sizeof(where),"%s%s%s%s",(unsigned)active_screen<SF_SCREEN_COUNT?names[active_screen]:"?",
              sf_weather_forecast_is_open()?" + forecast":"",test_mode?" + test mode":"",setup_mode?" + setup":"");
-    sf_ramwatch_check(where);
+    return where;
 }
+static void ram_watch(void) { sf_ramwatch_check(ram_watch_where); }
 /* Runs the menu / current test. True when the test decides which screen shows. */
 static bool test_tick(uint32_t t, sf_screen_t *forced) {
     if(!test_mode) { sf_test_menu_show(false); return false; }
@@ -1398,7 +1403,9 @@ static void update_clock_and_backlight(uint32_t t) {
 static int local_ymd(const struct tm *lt) { return (lt->tm_year+1900)*10000+(lt->tm_mon+1)*100+lt->tm_mday; }
 static const char *compass8(float deg) {
     static const char *const n[8]={"N","NE","E","SE","S","SW","W","NW"};
-    return n[((int)lroundf(fmodf(deg+360.f,360.f)/45.f))%8];
+    if(!isfinite(deg)) deg=0.f;
+    int i=(int)lroundf(fmodf(deg,360.f)/45.f)%8;
+    return n[i<0?i+8:i];
 }
 /* "BOEING 747-8" -> "Boeing 747-8": words with digits stay as they are. Type code if none. */
 static void nice_type(const char *desc, const char *code, char *out, size_t cap) {
@@ -2206,7 +2213,6 @@ typedef struct { sf_sighting_kind_t kind; char title[32], name[64], detail[48]; 
 #define SIGHTED_SLOTS 32
 #define PENDING_SIGHTINGS 4
 static sighted_t sighted[SIGHTED_SLOTS];
-static unsigned sighted_next;
 static sighting_t pending[PENDING_SIGHTINGS];
 static int pending_count;
 static bool sighting_of(const sf_plane_t *p, sf_sighting_kind_t *kind, char *title, size_t cap) {
@@ -2267,11 +2273,14 @@ static bool passes_overhead(const sf_plane_t *p) {
 }
 typedef struct { char icao[9]; uint32_t at; } overhead_seen_t;
 static overhead_seen_t overhead_seen[16];
-static unsigned overhead_next;
 static bool overhead_new(const char *icao, uint32_t t) {
     for(int k=0;k<16;k++)
         if(!strcmp(overhead_seen[k].icao,icao) && (uint32_t)(t-overhead_seen[k].at)<OVERHEAD_REPEAT_MS) return false;
-    overhead_seen_t *e=&overhead_seen[overhead_next++%16];
+    overhead_seen_t *e=&overhead_seen[0];   /* an empty slot, else the oldest */
+    for(int k=0;k<16;k++) {
+        if(!overhead_seen[k].icao[0]) { e=&overhead_seen[k]; break; }
+        if((uint32_t)(t-overhead_seen[k].at)>(uint32_t)(t-e->at)) e=&overhead_seen[k];
+    }
     snprintf(e->icao,sizeof(e->icao),"%s",icao);
     e->at=t;
     return true;
@@ -2298,7 +2307,13 @@ static void check_sightings(const sf_aircraft_result_t *r) {
             sighted_t *slot=NULL;
             for(int k=0;k<SIGHTED_SLOTS;k++) if(!strcmp(sighted[k].icao,p->icao)) slot=&sighted[k];
             if(slot && slot->kind>=s.kind && (uint32_t)(t-slot->at)<SIGHTING_REPEAT_MS) continue;
-            if(!slot) slot=&sighted[sighted_next++%SIGHTED_SLOTS];
+            if(!slot) {   /* an empty slot, else the oldest */
+                slot=&sighted[0];
+                for(int k=0;k<SIGHTED_SLOTS;k++) {
+                    if(!sighted[k].icao[0]) { slot=&sighted[k]; break; }
+                    if((uint32_t)(t-sighted[k].at)>(uint32_t)(t-slot->at)) slot=&sighted[k];
+                }
+            }
             snprintf(slot->icao,sizeof(slot->icao),"%s",p->icao);
             slot->kind=(uint8_t)s.kind; slot->at=t;
             snprintf(s.title,sizeof(s.title),"%s",title);
@@ -2379,6 +2394,9 @@ static void show_iss_card(const sf_pass_t *p, long minutes_away) {
 }
 static void tick_iss(bool covered) {
     static time_t announced, reminded;           /* the pass each card was shown for */
+    /* The same pass: each recompute (every 30 min, from a different second, and with each new
+       orbit) moves its start by a few seconds, so an exact match would announce it again. */
+    #define SAME_PASS(a,b) ((a) && labs((long)((a)-(b)))<10*60)
     static uint32_t last;
     uint32_t t=now_ms();
     if(last && (uint32_t)(t-last)<5000) return;
@@ -2388,20 +2406,22 @@ static void tick_iss(bool covered) {
     struct tm lt;
     if(!local_time(&lt)) return;
     long away=(long)(iss_pass.start-now);
-    if(reminded!=iss_pass.start && away<=5*60 && iss_pass.end>now) {
+    if(!SAME_PASS(reminded,iss_pass.start) && away<=5*60 && iss_pass.end>now) {
         reminded=announced=iss_pass.start;
         show_iss_card(&iss_pass,away>0?(away+59)/60:0);
         ESP_LOGI(TAG,"Space station pass reminder");
-    } else if(announced!=iss_pass.start && away>20*60 && away<8*3600 && lt.tm_hour>=7 && lt.tm_hour<22) {
+    } else if(!SAME_PASS(announced,iss_pass.start) && away>20*60 && away<8*3600 && lt.tm_hour>=7 && lt.tm_hour<22) {
         announced=iss_pass.start;
         show_iss_card(&iss_pass,away/60);
         ESP_LOGI(TAG,"Space station pass tonight: heads-up");
     }
+    #undef SAME_PASS
 }
 /* Test: a pass starting in 5 minutes, NW to E, 52 degrees (shown as the reminder). */
 static void show_sample_iss(void) {
     sf_pass_t p={.start=time(NULL)+5*60,.end=time(NULL)+9*60,.max_el_deg=52,.start_az_deg=315,.end_az_deg=90,.valid=true};
     show_iss_card(&p,5);
+    sample_banner=true;
 }
 static void show_sample_overhead(void) {
     sf_sighting_view_t v={.kind=SF_SIGHTING_OVERHEAD,.title="OVERHEAD NOW",.name="SWA2134  \xE2\x80\xA2  Boeing 737-800",
@@ -2504,11 +2524,12 @@ void app_main(void) {
     if(!mailbox||!info_requests||!msg)ESP_LOGE(TAG,"Insufficient memory for network queues");
     else {
         /* HTTPS handshakes are seconds of CPU; keep them on CPU1, away from LVGL and Wi-Fi on CPU0. */
-        xTaskCreatePinnedToCore(network_task,"skyframe_net",10240,NULL,4,NULL,1);   /* ~4.7 KB used */
-        xTaskCreatePinnedToCore(info_task,"skyframe_info",10240,NULL,3,NULL,1);
-        seen_types_q=xQueueCreate(16,sizeof(seen_type_t));
+        seen_types_q=xQueueCreateWithCaps(16,sizeof(seen_type_t),MALLOC_CAP_SPIRAM);
         seen_types=heap_caps_calloc(SEEN_TYPES_MAX,8,MALLOC_CAP_SPIRAM);
-        xTaskCreatePinnedToCore(today_photo_worker,"today_photo",5120,NULL,2,&today_photo_task,1);   /* ~2.2 KB used */
+        bool started=xTaskCreatePinnedToCore(network_task,"skyframe_net",10240,NULL,4,NULL,1)==pdPASS;   /* ~5 KB used */
+        started=xTaskCreatePinnedToCore(info_task,"skyframe_info",10240,NULL,3,NULL,1)==pdPASS && started;
+        started=xTaskCreatePinnedToCore(today_photo_worker,"today_photo",5120,NULL,2,&today_photo_task,1)==pdPASS && started;   /* ~2.5 KB used */
+        if(!started) ESP_LOGE(TAG,"Not enough memory to start the network tasks");
     }
 
     ESP_LOGI(TAG,"SkyFrame v%s booted: radar=%u mi, trigger=%u mi",sf_update_version(),cfg.display_miles,cfg.activation_miles);

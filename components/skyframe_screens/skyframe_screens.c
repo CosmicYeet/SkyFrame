@@ -1345,7 +1345,11 @@ void sf_weather_set_alerts(const sf_weather_alert_view_t *a,int count,int total)
     else snprintf(sub,sizeof(sub),"%s%sTap to read",a[0].until&&a[0].until[0]?a[0].until:"",a[0].until&&a[0].until[0]?"  \xE2\x80\xA2  ":"");
     lv_label_set_text(alert_sub,sub);
     if(alert_dismissed){lv_obj_add_flag(alert_card,LV_OBJ_FLAG_HIDDEN);alert_chips(true);}
-    else{lv_obj_clear_flag(alert_card,LV_OBJ_FLAG_HIDDEN);alert_chips(false);}
+    else{
+        /* A swipe-away still sliding out would hide it again when it ends. */
+        if(lv_anim_del(alert_card,alert_card_x))alert_card_x(alert_card,ALERT_CARD_X);
+        lv_obj_clear_flag(alert_card,LV_OBJ_FLAG_HIDDEN);alert_chips(false);
+    }
     alert_pulsing=a[0].level>=3;   /* a warning: the card's edge breathes */
     alert_pulse_run();
     /* The full page: each alert's name in its color, when it ends, where, and the text. */
@@ -2548,25 +2552,36 @@ void sf_today_set(const sf_today_view_t *v){
     }
     unsigned most=1;
     for(int h=0;h<24;h++)if(v->per_hour[h]>most)most=v->per_hour[h];
+    /* Restyled only when a bar changes: this runs for every plane counted, on any screen. */
+    static int16_t bar_h[24];
+    static uint8_t bar_look[24];   /* 0 = not set yet, 1 = now, 2 = some planes, 3 = none */
     for(int h=0;h<24;h++){
         int height=v->per_hour[h]?4+(int)((TODAY_BAR_MAX-4)*v->per_hour[h]/most):2;
-        lv_obj_set_height(today_bar[h],height);
-        lv_obj_set_y(today_bar[h],TODAY_BAR_BOTTOM-height);
-        bool now=h==v->now_hour;
-        lv_obj_set_style_bg_color(today_bar[h],now?ACCENT_GREEN:ACCENT_BLUE,0);
-        lv_obj_set_style_bg_opa(today_bar[h],now?LV_OPA_COVER:v->per_hour[h]?LV_OPA_70:LV_OPA_20,0);
+        if(bar_h[h]!=height){
+            bar_h[h]=(int16_t)height;
+            lv_obj_set_height(today_bar[h],height);
+            lv_obj_set_y(today_bar[h],TODAY_BAR_BOTTOM-height);
+        }
+        uint8_t look=h==v->now_hour?1:v->per_hour[h]?2:3;
+        if(bar_look[h]!=look){
+            bar_look[h]=look;
+            lv_obj_set_style_bg_color(today_bar[h],look==1?ACCENT_GREEN:ACCENT_BLUE,0);
+            lv_obj_set_style_bg_opa(today_bar[h],look==1?LV_OPA_COVER:look==2?LV_OPA_70:LV_OPA_20,0);
+        }
     }
     /* Under the bars: VIP and military flights if any, otherwise the busiest hour so far. */
     char sp[160]="";
     if(v->special&&v->special[0]){
         snprintf(sp,sizeof(sp),"%s%s%s",v->special,v->special_who&&v->special_who[0]?":  ":"",v->special_who?v->special_who:"");
-        lv_obj_set_style_text_color(today_special,lv_color_hex(0xC89BFF),0);
+        if(lv_obj_get_style_text_color(today_special,0).full!=lv_color_hex(0xC89BFF).full)
+            lv_obj_set_style_text_color(today_special,lv_color_hex(0xC89BFF),0);
     }else if(v->planes){
         int busiest=0;
         for(int h=1;h<24;h++)if(v->per_hour[h]>v->per_hour[busiest])busiest=h;
         snprintf(sp,sizeof(sp),"Busiest hour  %d %s  \xE2\x80\xA2  %u planes",busiest%12?busiest%12:12,busiest<12?"AM":"PM",
                  (unsigned)v->per_hour[busiest]);
-        lv_obj_set_style_text_color(today_special,FAINT,0);
+        if(lv_obj_get_style_text_color(today_special,0).full!=FAINT.full)
+            lv_obj_set_style_text_color(today_special,FAINT,0);
     }
     set_or_hide(today_special,sp);
 }
@@ -3277,29 +3292,51 @@ static void inv_box(lv_obj_t *o,int r){
     lv_area_t a={(lv_coord_t)(240-r),(lv_coord_t)(240-r),(lv_coord_t)(240+r),(lv_coord_t)(240+r)};
     lv_obj_invalidate_area(o,&a);
 }
-/* The ring between radii rin and rout around the middle, as a few rectangles (8 strips,
-   each its two ends where the hole is): far less than the circle's bounding box. */
-static void inv_annulus(lv_obj_t *o,int rin,int rout){
+/* The ring between radii rin and rout around (cx, cy), as a few rectangles (8 strips over
+   the rows it covers on the glass, each its two ends where the hole is): far less than the
+   circle's bounding box. At most 16 areas, well inside LVGL's 32 before it redraws all. */
+static void inv_annulus_at(lv_obj_t *o,int cx,int cy,int rin,int rout){
     if(rout<=0)return;
     if(rin<0)rin=0;
-    const int strips=8,h=(2*rout+strips-1)/strips;
+    int top=cy-rout,bottom=cy+rout;
+    if(top<0)top=0;
+    if(bottom>479)bottom=479;
+    if(bottom<top)return;
+    const int strips=8,h=(bottom-top+1+strips-1)/strips;
     for(int i=0;i<strips;i++){
-        int a=240-rout+i*h,b=a+h-1;
-        if(b>240+rout)b=240+rout;
-        int da=abs(a-240),db=abs(b-240);
-        int dmin=(a<=240&&b>=240)?0:(da<db?da:db),dmax=da>db?da:db;
+        int a=top+i*h,b=a+h-1;
+        if(a>bottom)break;
+        if(b>bottom)b=bottom;
+        int da=abs(a-cy),db=abs(b-cy);
+        int dmin=(a<=cy&&b>=cy)?0:(da<db?da:db),dmax=da>db?da:db;
+        if(dmin>rout)continue;
         int xo=(int)sqrtf((float)(rout*rout-dmin*dmin))+2;
         int xi=dmax<rin?(int)sqrtf((float)(rin*rin-dmax*dmax))-2:0;
         if(xi>4){
-            lv_area_t l={(lv_coord_t)(240-xo),(lv_coord_t)a,(lv_coord_t)(240-xi),(lv_coord_t)b};
-            lv_area_t r={(lv_coord_t)(240+xi),(lv_coord_t)a,(lv_coord_t)(240+xo),(lv_coord_t)b};
+            lv_area_t l={(lv_coord_t)(cx-xo),(lv_coord_t)a,(lv_coord_t)(cx-xi),(lv_coord_t)b};
+            lv_area_t r={(lv_coord_t)(cx+xi),(lv_coord_t)a,(lv_coord_t)(cx+xo),(lv_coord_t)b};
             lv_obj_invalidate_area(o,&l);lv_obj_invalidate_area(o,&r);
         }else{
-            lv_area_t w={(lv_coord_t)(240-xo),(lv_coord_t)a,(lv_coord_t)(240+xo),(lv_coord_t)b};
+            lv_area_t w={(lv_coord_t)(cx-xo),(lv_coord_t)a,(lv_coord_t)(cx+xo),(lv_coord_t)b};
             lv_obj_invalidate_area(o,&w);
         }
     }
 }
+static void inv_annulus(lv_obj_t *o,int rin,int rout){inv_annulus_at(o,240,240,rin,rout);}
+/* Ping, sunrise and confetti: only the band their edge (and its rings or confetti) crossed
+   since the last frame changes; outside it the snapshot and the live page are as they were. */
+static void tr_ring_progress(void *o,int32_t v,int cx,int cy,int full,int inside,int outside){
+    int a=(int)((int64_t)full*tr_p/1000),b=(int)((int64_t)full*v/1000);
+    tr_p=v;
+    if(a==b)return;
+    int lo=a<b?a:b,hi=a>b?a:b;
+    inv_annulus_at((lv_obj_t*)o,cx,cy,lo-inside,hi+outside);
+}
+/* Rings drawn up to 33 px inside the edge; confetti 6 px either side, up to 10 px across;
+   the sun's glow is 14 px wide inside it. A few px more for antialiasing. */
+static void tr_ping_progress(void *o,int32_t v){tr_ring_progress(o,v,240,240,345,38,6);}
+static void tr_sunrise_progress(void *o,int32_t v){tr_ring_progress(o,v,240,600,660,18,6);}
+static void tr_confetti_progress(void *o,int32_t v){tr_ring_progress(o,v,240,240,345,24,24);}
 static void tr_stamp_progress(void *o,int32_t v){
     stamp_geom_t a=stamp_at((float)tr_p/1000.f),b=stamp_at((float)v/1000.f);
     tr_p=v;
@@ -3518,9 +3555,9 @@ void sf_transition_reveal(void){
     switch(tr_kind){
     case SF_TRANSITION_SWEEP:    tr_anim(tr_obj,tr_sweep_progress,0,1000,1100,0,lv_anim_path_ease_in_out,tr_finish); break;
     case SF_TRANSITION_FLYOVER:  tr_anim(tr_obj,tr_progress,0,1000,1300,0,lv_anim_path_ease_in_out,tr_finish); break;
-    case SF_TRANSITION_PING:     tr_anim(tr_obj,tr_progress,0,1000,850,0,lv_anim_path_ease_in,tr_finish); break;
-    case SF_TRANSITION_SUNRISE:  tr_anim(tr_obj,tr_progress,0,1000,1000,0,lv_anim_path_ease_in_out,tr_finish); break;
-    case SF_TRANSITION_CONFETTI: tr_anim(tr_obj,tr_progress,0,1000,950,0,lv_anim_path_ease_in_out,tr_finish); break;
+    case SF_TRANSITION_PING:     tr_anim(tr_obj,tr_ping_progress,0,1000,850,0,lv_anim_path_ease_in,tr_finish); break;
+    case SF_TRANSITION_SUNRISE:  tr_anim(tr_obj,tr_sunrise_progress,0,1000,1000,0,lv_anim_path_ease_in_out,tr_finish); break;
+    case SF_TRANSITION_CONFETTI: tr_anim(tr_obj,tr_confetti_progress,0,1000,950,0,lv_anim_path_ease_in_out,tr_finish); break;
     case SF_TRANSITION_STAMP:    tr_anim(tr_obj,tr_stamp_progress,0,1000,1500,0,lv_anim_path_linear,tr_finish); break;
     case SF_TRANSITION_BOOK:     tr_anim(tr_obj,book_set,240,0,850,220,lv_anim_path_ease_in_out,tr_finish); break;
     case SF_TRANSITION_PAGE:     tr_anim(tr_obj,page_set,0,1000,750,0,lv_anim_path_ease_in_out,tr_finish); break;

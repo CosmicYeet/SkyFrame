@@ -41,7 +41,9 @@ typedef struct {
     bool valid;
 } sf_pass_t;
 /* The first visible pass that starts after `from` (or is in progress), within `hours`, whose
-   highest point is at least `min_peak_deg`. Steps of 10 s. */
+   highest point is at least `min_peak_deg`. Steps of 10 s. None from an orbit more than
+   SF_ORBIT_MAX_AGE_DAYS from `from` (the station reboosts; old elements drift by minutes). */
+#define SF_ORBIT_MAX_AGE_DAYS 14
 bool sf_orbit_next_pass(const sf_orbit_t *o, double lat, double lon, time_t from, int hours,
                         double min_peak_deg, sf_pass_t *out);
 

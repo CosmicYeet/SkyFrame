@@ -70,6 +70,9 @@ static esp_err_t update_post(httpd_req_t *r)
     sf_update_status(&us);   /* the nightly (or test mode) update is writing the same slot */
     if (us.state == SF_UPDATE_CHECKING || us.state == SF_UPDATE_DOWNLOADING)
         return fail(r, "409 Conflict", "SkyFrame is updating itself right now; try again in a few minutes");
+    /* A version still proving itself can't be replaced yet (esp_ota_begin refuses). */
+    if (sf_update_pending_verify())
+        return fail(r, "409 Conflict", "SkyFrame just updated and is still checking the new version; try again in a few minutes");
     const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
     char *buf = heap_caps_malloc(CHUNK, MALLOC_CAP_SPIRAM);
     esp_ota_handle_t h = 0;

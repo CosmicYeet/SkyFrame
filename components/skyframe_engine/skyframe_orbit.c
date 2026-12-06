@@ -314,6 +314,7 @@ bool sf_orbit_next_pass(const sf_orbit_t *o, double lat, double lon, time_t from
     if (!out) return false;
     memset(out, 0, sizeof(*out));
     if (!o || !o->valid || hours <= 0) return false;
+    if (fabs((double)from - o->epoch_unix) > SF_ORBIT_MAX_AGE_DAYS * 86400.0) return false;   /* too old to trust */
     /* Every minute, is it up at all? (A pass above the horizon lasts several minutes.) Then
        through that pass in 10 s steps, with the sun and the shadow. */
     const int coarse = 60, fine = 10;

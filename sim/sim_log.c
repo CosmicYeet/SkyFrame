@@ -64,7 +64,7 @@ void sf_busy_begin(sf_busy_t what) { (void)what; }
 void sf_busy_end(sf_busy_t what) { (void)what; }
 void sf_busy_mark(sf_busy_t what) { (void)what; }
 void sf_busy_https_url(const char *url) { (void)url; }
-void sf_ramwatch_check(const char *where) { (void)where; }
+void sf_ramwatch_check(const char *(*where)(void)) { (void)where; }
 void sf_log_stats(sf_log_stats_t *out) {
     memset(out, 0, sizeof(*out));
     pthread_mutex_lock(&lock);

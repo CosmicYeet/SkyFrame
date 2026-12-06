@@ -243,7 +243,7 @@ static void worker(void *arg)
     (void)arg;
     int built_ymd = 0;
     uint32_t built_gen = UINT32_MAX;
-    birthday_list_t *next = calloc(1, sizeof(*next));
+    birthday_list_t *next = heap_caps_calloc(1, sizeof(*next), MALLOC_CAP_SPIRAM);   /* not internal RAM */
     for (;;) {
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(30000));
         int ymd = today_ymd;

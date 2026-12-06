@@ -92,7 +92,7 @@ esp_err_t plane_library_save(const char *icao, const uint16_t *pixels)
             memcpy(h.magic, SAVED_MAGIC, 4);
             bool ok = fwrite(&h, sizeof(h), 1, f) == 1 && fwrite(pixels, 1, PHOTO_BYTES, f) == PHOTO_BYTES;
             ok = (fclose(f) == 0) && ok;
-            remove(path);
+            if (ok) remove(path);   /* FAT can't rename over a file; keep the old one if the write failed */
             if (ok && rename(tmp, path) == 0) rc = ESP_OK;
             else remove(tmp);
         }

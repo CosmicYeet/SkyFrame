@@ -86,7 +86,7 @@ static unsigned busy_now(void)
     return m;
 }
 
-void sf_ramwatch_check(const char *where)
+void sf_ramwatch_check(const char *(*where)(void))
 {
     static size_t reported = SIZE_MAX;
     static uint32_t fails_logged;
@@ -125,8 +125,9 @@ void sf_ramwatch_check(const char *where)
             len += (size_t)n;
         }
     }
+    const char *on = where ? where() : NULL;
     ESP_LOGW(TAG, "Internal RAM low point: %.1f KB (now %.1f KB free, largest block %.1f KB) on %s; busy: %s",
              low / 1024.f, heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024.f,
-             heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024.f, where ? where : "?",
+             heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024.f, on ? on : "?",
              len ? busy : "nothing else");
 }

@@ -47,8 +47,10 @@ static StaticSemaphore_t fetch_lock_buf;
 static SemaphoreHandle_t fetch_lock;
 static esp_err_t fetch_locked(const char *url,size_t max_payload,reply_t *reply,bool quiet_404);
 static esp_err_t fetch_watched(const char *url,size_t max_payload,reply_t *reply,bool quiet_404);
+static void json_hook(void);
 static esp_err_t fetch_ex(const char *url,size_t max_payload,reply_t *reply,bool quiet_404){
  memset(reply,0,sizeof(*reply));
+ json_hook();
  taskENTER_CRITICAL(&fetch_lock_init);
  if(!fetch_lock)fetch_lock=xSemaphoreCreateMutexStatic(&fetch_lock_buf);
  taskEXIT_CRITICAL(&fetch_lock_init);
@@ -68,9 +70,14 @@ void sf_net_unlock(void){if(fetch_lock)xSemaphoreGive(fetch_lock);}
 /* cJSON makes hundreds of small allocations per weather reply. Below 16 KB, malloc() uses
    scarce internal RAM first (needed by Wi-Fi and TLS), so give cJSON PSRAM instead. */
 static void *json_alloc(size_t n){return heap_caps_malloc_prefer(n,2,MALLOC_CAP_SPIRAM,MALLOC_CAP_DEFAULT);}
-static cJSON *json_parse(const char *text,size_t len){
+/* Hooked before the first download, so every parse uses them (routes and the update
+   manifest call cJSON directly). */
+static void json_hook(void){
  static bool hooked;
  if(!hooked){cJSON_Hooks h={.malloc_fn=json_alloc,.free_fn=free};cJSON_InitHooks(&h);hooked=true;}
+}
+static cJSON *json_parse(const char *text,size_t len){
+ json_hook();
  return cJSON_ParseWithLength(text,len);
 }
 /* The download, flagged for the RAM watch. */
