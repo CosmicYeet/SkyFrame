@@ -4,7 +4,8 @@
    1 KB lower than the last one logged) is logged as a warning with the screen showing and
    everything that was busy since the previous check. An allocation that fails outright is
    recorded when it happens and logged by the next check (logging inside the allocator is
-   not safe). */
+   not safe). A DMA request of 8 KB or less is the SD card driver's bounce buffer, which it
+   retries smaller: those are only an info line (first, 10th, 100th...), not a warning. */
 #pragma once
 #include <stdbool.h>
 

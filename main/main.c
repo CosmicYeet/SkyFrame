@@ -1,4 +1,4 @@
-/* SkyFrame v0.4 â€” Waveshare ESP32-S3-Touch-LCD-2.8C
+/* SkyFrame v0.4 � Waveshare ESP32-S3-Touch-LCD-2.8C
  * Complete integration candidate: radar, live air traffic, weather,
  * photo slideshow, Wi-Fi provisioning and route lookup.
  * All LVGL calls are on app_main task. All blocking HTTPS calls in worker tasks.
@@ -2156,94 +2156,44 @@ static void with_commas(uint32_t v, char *out, size_t cap) {
     else if(v>=1000) snprintf(out,cap,"%u,%03u",(unsigned)(v/1000),(unsigned)(v%1000));
     else snprintf(out,cap,"%u",(unsigned)v);
 }
-static const char *const month_name[]={"January","February","March","April","May","June","July",
-                                        "August","September","October","November","December"};
-static void day_text(uint16_t day, bool short_month, char *out, size_t cap) {
-    int y,m,d;
-    sf_life_date(day,&y,&m,&d);
-    if(short_month) snprintf(out,cap,"%.3s %d, %d",month_name[(m-1)%12],d,y);
-    else snprintf(out,cap,"%s %d, %d",month_name[(m-1)%12],d,y);
-}
-static void life_pick_who(const sf_life_pick_t *p, char *out, size_t cap) {
-    snprintf(out,cap,"%s%s%s",p->who,p->type[0]?"  ":"",p->type);
-}
 static void refresh_alltime(life_why_t why, uint32_t milestone) {
     if(!life || test_running==SF_TEST_MILESTONE) return;
     static const char *const heads[]={"ALL-TIME LOG","MILESTONE","NEW #1","WEEKLY RECAP"};
     struct tm lt;
     uint16_t today_day=local_time(&lt)?sf_life_day(lt.tm_year+1900,lt.tm_mon+1,lt.tm_mday):0;
-    char since[64]="Starting today", count[16], words[48];
+    char span[24]="", count[16], different[32], diff[16];
     if(life->first_day) {
-        char d[24];
-        day_text(life->first_day,false,d,sizeof(d));
         unsigned days=today_day>=life->first_day?(unsigned)(today_day-life->first_day+1):1;
-        snprintf(since,sizeof(since),"Since %s  \xE2\x80\xA2  %u day%s",d,days,days==1?"":"s");
+        char d[16];
+        with_commas(days,d,sizeof(d));
+        snprintf(span,sizeof(span),"%s day%s",d,days==1?"":"s");
     }
     with_commas(life->sightings,count,sizeof(count));
-    char diff[16];
-    with_commas(sf_lifetime_different(life),diff,sizeof(diff));
     if(why==LIFE_WHY_MILESTONE && milestone) {
-        char m[16];
-        with_commas(milestone,m,sizeof(m));
-        snprintf(words,sizeof(words),"planes seen\npassed %s!",m);
-    } else snprintf(words,sizeof(words),"%s seen\n%s different",life->sightings==1?"plane":"planes",diff);
-
+        with_commas(milestone,diff,sizeof(diff));
+        snprintf(different,sizeof(different),"passed %s!",diff);
+    } else {
+        with_commas(sf_lifetime_different(life),diff,sizeof(diff));
+        snprintf(different,sizeof(different),"%s different",diff);
+    }
     sf_life_regular_t top[SF_ALLTIME_TOP];
     unsigned n=sf_lifetime_top(life,top,SF_ALLTIME_TOP);
-    char days[SF_ALLTIME_TOP][16];
     sf_alltime_view_t v={.headline=heads[why],.celebrate=why==LIFE_WHY_MILESTONE||why==LIFE_WHY_TOP,
-                         .since=since,.count=count,.count_words=words,.top_count=n};
-    for(unsigned i=0;i<n;i++) {
-        snprintf(days[i],sizeof(days[i]),"%u day%s",(unsigned)top[i].days,top[i].days==1?"":"s");
-        v.top_label[i]=top[i].label; v.top_type[i]=top[i].type; v.top_days[i]=days[i];
-    }
-    char hi[16]="",hi_who[24]="",cl[16]="",cl_who[24]="",fa[16]="",fa_who[24]="";
-    if(life->highest.who[0]) { altitude_text((int)life->highest.value,hi,sizeof(hi)); life_pick_who(&life->highest,hi_who,sizeof(hi_who)); }
-    if(life->closest.who[0]) { snprintf(cl,sizeof(cl),"%.1f mi",life->closest.value); life_pick_who(&life->closest,cl_who,sizeof(cl_who)); }
-    if(life->fastest.who[0]) { snprintf(fa,sizeof(fa),"%.0f mph",life->fastest.value*1.15078f); life_pick_who(&life->fastest,fa_who,sizeof(fa_who)); }
-    v.highest=hi; v.highest_who=hi_who; v.closest=cl; v.closest_who=cl_who; v.fastest=fa; v.fastest_who=fa_who;
-    char busiest[80]="",common[96]="",rarest[96]="",special[72]="";
-    if(life->busiest_count) {
-        char d[24], c[16];
-        day_text(life->busiest_day,true,d,sizeof(d));
-        with_commas(life->busiest_count,c,sizeof(c));
-        snprintf(busiest,sizeof(busiest),"Busiest day  %s  \xE2\x80\xA2  %s planes",d,c);
-    }
-    const sf_life_type_t *ct=sf_lifetime_common_type(life);
-    if(ct) {
-        char name[40], c[16];
-        nice_type(ct->desc,ct->code,name,sizeof(name));
-        with_commas(ct->count,c,sizeof(c));
-        snprintf(common,sizeof(common),"Most common  %s  \xE2\x80\xA2  %s",name,c);
-    }
-    if(life->rarest.who[0] && life->rarest.type[0] && life->rarest.value>=1.f) {   /* only once something unusual came by */
-        const sf_life_type_t *rt=sf_lifetime_type(life,life->rarest.type);
-        char name[40];
-        nice_type(rt?rt->desc:"",life->rarest.type,name,sizeof(name));
-        snprintf(rarest,sizeof(rarest),"Rarest  %s  \xE2\x80\xA2  %s",name,life->rarest.who);
-    }
-    int k=0;
-    #define PART(cnt,one,many) if((cnt) && k<(int)sizeof(special)) \
-        k+=snprintf(special+k,sizeof(special)-k,"%s%u %s",k?"  \xE2\x80\xA2  ":"",(unsigned)(cnt),(cnt)==1?one:many)
-    PART(life->vip,"VIP","VIP");
-    PART(life->military,"military","military");
-    PART(life->emergency,"emergency","emergencies");
-    #undef PART
-    v.busiest=busiest; v.common=common; v.rarest=rarest; v.special=special;
+                         .count=count,.different=different,.span=span,.top_count=n,
+                         .vip=life->vip,.military=life->military,.emergency=life->emergency};
+    for(unsigned i=0;i<n;i++) { v.top_label[i]=top[i].label; v.top_days[i]=top[i].days; }
+    char hi[16]="",cl[16]="",fa[16]="";
+    if(life->highest.who[0]) altitude_text((int)life->highest.value,hi,sizeof(hi));
+    if(life->closest.who[0]) snprintf(cl,sizeof(cl),"%.1f mi",life->closest.value);
+    if(life->fastest.who[0]) snprintf(fa,sizeof(fa),"%.0f mph",life->fastest.value*1.15078f);
+    v.highest=hi; v.closest=cl; v.fastest=fa;
     sf_alltime_set(&v);
 }
 static void show_sample_alltime(bool milestone) {
     sf_alltime_view_t v={.headline=milestone?"MILESTONE":"ALL-TIME LOG",.celebrate=milestone,
-        .since="Since March 4, 2026  \xE2\x80\xA2  276 days",.count=milestone?"10,023":"12,408",
-        .count_words=milestone?"planes seen\npassed 10,000!":"planes seen\n6,912 different",.top_count=5,
-        .top_label={"N512SP","N8710M","N733PH","N2081Q","N471WN"},.top_type={"C172","B38M","PA28","C172","B737"},
-        .top_days={"143 days","121 days","96 days","88 days","71 days"},
-        .highest="47,000 ft",.highest_who="N650GD  GLF6",.closest="0.2 mi",.closest_who="N512SP  C172",
-        .fastest="691 mph",.fastest_who="UAL924  B789",
-        .busiest="Busiest day  Jul 3, 2026  \xE2\x80\xA2  412 planes",
-        .common="Most common  Boeing 737-800  \xE2\x80\xA2  2,311",
-        .rarest="Rarest  Boeing VC-25A  \xE2\x80\xA2  92-9000",
-        .special="3 VIP  \xE2\x80\xA2  41 military  \xE2\x80\xA2  2 emergencies"};
+        .count=milestone?"10,023":"12,408",.different=milestone?"passed 10,000!":"6,912 different",.span="276 days",
+        .top_count=3,.top_label={"N512SP","N8710M","N733PH"},.top_days={143,121,96},
+        .highest="47,000 ft",.closest="0.2 mi",.fastest="691 mph",.vip=3,.military=41,.emergency=2};
     sf_alltime_set(&v);
 }
 

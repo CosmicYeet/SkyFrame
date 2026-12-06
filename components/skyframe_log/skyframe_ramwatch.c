@@ -22,8 +22,17 @@ static volatile size_t fail_size;
 static volatile uint32_t fail_caps;
 static const char *volatile fail_func;
 
+/* The SD card driver asks for a DMA bounce buffer of up to 8 KB when a read lands in PSRAM, and
+   halves it on failure (sdmmc_cmd.c allocate_dma_buf): those misses are counted on their own. */
+#define SD_FALLBACK_MAX 8192
+static volatile uint32_t sd_fallbacks;
+
 static void failed_alloc(size_t size, uint32_t caps, const char *function_name)
 {
+    if ((caps & MALLOC_CAP_DMA) && size <= SD_FALLBACK_MAX) {
+        sd_fallbacks = sd_fallbacks + 1;
+        return;
+    }
     fail_size = size;
     fail_caps = caps;
     fail_func = function_name;
@@ -88,6 +97,14 @@ void sf_ramwatch_check(const char *where)
         ESP_LOGW(TAG, "Allocation failed: %u bytes, caps 0x%lx, in %s (%lu so far)", (unsigned)fail_size,
                  (unsigned long)fail_caps, fail_func ? fail_func : "?", (unsigned long)fails);
         fails_logged = fails;
+    }
+    /* SD card fallbacks: an info line the first time, then at 10, 100, 1000... */
+    static uint32_t sd_logged, sd_next = 1;
+    uint32_t sd = sd_fallbacks;
+    if (sd != sd_logged && sd >= sd_next) {
+        ESP_LOGI(TAG, "SD card read fallback: no 8 KB DMA buffer, retried smaller (%lu so far)", (unsigned long)sd);
+        sd_logged = sd;
+        while (sd_next <= sd) sd_next = sd_next < 10 ? 10 : sd_next * 10;
     }
 
     size_t low = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);

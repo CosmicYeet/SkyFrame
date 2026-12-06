@@ -2577,22 +2577,41 @@ void sf_today_show(bool show){
 }
 
 /* ---- All-time log -------------------------------------------------------------
-   The lifetime stats, in Today's style with a logbook's gold:
-     y 33-70    ALL-TIME LOG (or what brought it up) and since when
-     y 76-132   the total, with its words beside it
-     y 142-284  MOST SEEN: five rows, rank, name, type, days
-     y 294-350  three glass chips: highest, closest, fastest ever
-     y 360-428  busiest day, most common type, rarest, VIP / military */
-#define AT_ROW_Y 160
-#define AT_ROW_H 25
-static lv_obj_t *at_root, *at_headline, *at_since, *at_count, *at_words, *at_top_title;
-static lv_obj_t *at_rank[SF_ALLTIME_TOP], *at_label[SF_ALLTIME_TOP], *at_type[SF_ALLTIME_TOP], *at_days[SF_ALLTIME_TOP];
-static lv_obj_t *at_value[TT_COUNT], *at_who[TT_COUNT], *at_line[4];
-static lv_obj_t *one_line(lv_obj_t *parent,lv_color_t c,int y){
-    lv_obj_t *l=plain_label(parent,"",c,&lv_font_montserrat_12,80,y,320);
-    lv_label_set_long_mode(l,LV_LABEL_LONG_DOT);
-    lv_obj_set_height(l,lv_font_get_line_height(&lv_font_montserrat_12));
-    return l;
+   The lifetime stats as numbers in pills and chips, with a logbook's gold:
+     y 40       ALL-TIME LOG (or what brought it up)
+     y 60-118   the total
+     y 124-148  chips: how many different, how many days
+     y 166-300  MOST SEEN: three pills, rank, name and the days seen
+     y 318-374  three chips: highest, closest, fastest ever (icon and value)
+     y 392-416  tag chips: VIP, military, emergencies (each only when not 0) */
+#define AT_PILL_X 100
+#define AT_PILL_W 280
+#define AT_PILL_H 34
+#define AT_PILL_Y 186
+#define AT_PILL_GAP 6
+#define AT_GLASS ((lv_opa_t)20)   /* the pills' faint white */
+static lv_obj_t *at_root, *at_headline, *at_count, *at_different, *at_span, *at_empty;
+static lv_obj_t *at_pill[SF_ALLTIME_TOP], *at_label[SF_ALLTIME_TOP], *at_days_chip[SF_ALLTIME_TOP], *at_days[SF_ALLTIME_TOP];
+static lv_obj_t *at_value[TT_COUNT], *at_tag[3];
+/* A chip that fits its text: rounded ends, a tint behind, the text in front. Returns the label. */
+static lv_obj_t *at_chip(lv_obj_t *parent,lv_color_t tint,lv_opa_t opa,lv_color_t text,const lv_font_t *font){
+    lv_obj_t *c=lv_obj_create(parent);plain_obj(c);
+    lv_obj_set_size(c,LV_SIZE_CONTENT,LV_SIZE_CONTENT);
+    lv_obj_set_style_radius(c,LV_RADIUS_CIRCLE,0);
+    lv_obj_set_style_bg_color(c,tint,0);lv_obj_set_style_bg_opa(c,opa,0);
+    lv_obj_set_style_pad_hor(c,12,0);lv_obj_set_style_pad_ver(c,4,0);
+    return text_label(c,"",text,font);
+}
+static lv_obj_t *at_chip_row(lv_obj_t *parent,int y,int h){
+    lv_obj_t *row=lv_obj_create(parent);plain_obj(row);
+    lv_obj_set_size(row,480,h);lv_obj_set_pos(row,0,y);
+    lv_obj_set_flex_flow(row,LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(row,8,0);
+    return row;
+}
+static void at_show(lv_obj_t *o,bool show){
+    if(show)lv_obj_clear_flag(o,LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);
 }
 static void build_alltime(lv_obj_t *parent){
     at_root=screen(parent,lv_color_hex(0x161D33));
@@ -2603,82 +2622,90 @@ static void build_alltime(lv_obj_t *parent){
     lv_obj_t *rim=lv_obj_create(at_root);plain_obj(rim);
     lv_obj_set_size(rim,464,464);lv_obj_set_pos(rim,8,8);
     lv_obj_set_style_radius(rim,LV_RADIUS_CIRCLE,0);
-    lv_obj_set_style_border_color(rim,ACCENT_GOLD,0);lv_obj_set_style_border_width(rim,2,0);
-    lv_obj_set_style_border_opa(rim,LV_OPA_20,0);
+    lv_obj_set_style_border_color(rim,ACCENT_GOLD,0);lv_obj_set_style_border_width(rim,1,0);
+    lv_obj_set_style_border_opa(rim,LV_OPA_30,0);
 
-    at_headline=plain_label(at_root,"ALL-TIME LOG",ACCENT_GOLD,&lv_font_montserrat_14,100,33,280);
+    at_headline=plain_label(at_root,"ALL-TIME LOG",ACCENT_GOLD,&lv_font_montserrat_12,100,40,280);
     lv_obj_set_style_text_letter_space(at_headline,3,0);
-    at_since=plain_label(at_root,"",MUTED,&lv_font_montserrat_12,100,54,280);
+    at_count=plain_label(at_root,"0",WHITE,&lv_font_montserrat_48,40,60,400);
 
-    lv_obj_t *row=lv_obj_create(at_root);plain_obj(row);
-    lv_obj_set_size(row,480,56);lv_obj_set_pos(row,0,76);
-    lv_obj_set_flex_flow(row,LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(row,12,0);
-    at_count=text_label(row,"0",WHITE,&lv_font_montserrat_48);
-    at_words=text_label(row,"planes seen",MUTED,LV_FONT_DEFAULT);
+    lv_obj_t *row=at_chip_row(at_root,124,26);
+    at_different=at_chip(row,WHITE,AT_GLASS,MUTED,&lv_font_montserrat_12);
+    at_span=at_chip(row,WHITE,AT_GLASS,MUTED,&lv_font_montserrat_12);
 
-    at_top_title=plain_label(at_root,"MOST SEEN",FAINT,&lv_font_montserrat_12,140,142,200);
-    lv_obj_set_style_text_letter_space(at_top_title,2,0);
+    lv_obj_t *title=plain_label(at_root,"MOST SEEN",FAINT,&lv_font_montserrat_12,140,166,200);
+    lv_obj_set_style_text_letter_space(title,2,0);
+    at_empty=plain_label(at_root,"Regulars show up here",FAINT,&lv_font_montserrat_14,100,AT_PILL_Y+48,280);
     for(int i=0;i<SF_ALLTIME_TOP;i++){
-        int y=AT_ROW_Y+i*AT_ROW_H;
-        if(i){   /* hairline between rows */
-            lv_obj_t *h=lv_obj_create(at_root);plain_obj(h);
-            lv_obj_set_pos(h,96,y-3);lv_obj_set_size(h,288,1);
-            lv_obj_set_style_bg_color(h,WHITE,0);lv_obj_set_style_bg_opa(h,LV_OPA_10,0);
-        }
+        lv_obj_t *p=at_pill[i]=lv_obj_create(at_root);plain_obj(p);
+        lv_obj_set_pos(p,AT_PILL_X,AT_PILL_Y+i*(AT_PILL_H+AT_PILL_GAP));lv_obj_set_size(p,AT_PILL_W,AT_PILL_H);
+        lv_obj_set_style_radius(p,LV_RADIUS_CIRCLE,0);
+        lv_obj_set_style_bg_color(p,WHITE,0);lv_obj_set_style_bg_opa(p,AT_GLASS,0);
         char n[4];snprintf(n,sizeof(n),"%d",i+1);
-        at_rank[i]=text_label(at_root,n,ACCENT_GOLD,&lv_font_montserrat_16);
-        lv_obj_set_pos(at_rank[i],100,y);
-        at_label[i]=text_label(at_root,"",WHITE,&lv_font_montserrat_16);
-        lv_label_set_long_mode(at_label[i],LV_LABEL_LONG_DOT);lv_obj_set_width(at_label[i],116);
-        lv_obj_set_pos(at_label[i],124,y);
-        at_type[i]=text_label(at_root,"",MUTED,&lv_font_montserrat_12);
-        lv_obj_set_pos(at_type[i],246,y+3);
-        at_days[i]=text_label(at_root,"",ACCENT_GREEN,&lv_font_montserrat_12);
-        lv_obj_set_width(at_days[i],90);lv_obj_set_style_text_align(at_days[i],LV_TEXT_ALIGN_RIGHT,0);
-        lv_obj_set_pos(at_days[i],290,y+3);
+        lv_obj_t *rank=text_label(p,n,i?FAINT:ACCENT_GOLD,&lv_font_montserrat_14);
+        lv_obj_align(rank,LV_ALIGN_LEFT_MID,16,0);
+        at_label[i]=text_label(p,"",WHITE,&lv_font_montserrat_16);
+        lv_label_set_long_mode(at_label[i],LV_LABEL_LONG_DOT);lv_obj_set_width(at_label[i],150);
+        lv_obj_align(at_label[i],LV_ALIGN_LEFT_MID,40,0);
+        /* The days seen, a chip of its own at the pill's end: solid gold for the #1. */
+        at_days[i]=at_chip(p,ACCENT_GOLD,i?(lv_opa_t)40:LV_OPA_COVER,i?ACCENT_GOLD:lv_color_hex(0x161D33),&lv_font_montserrat_14);
+        at_days_chip[i]=lv_obj_get_parent(at_days[i]);
+        lv_obj_set_style_pad_ver(at_days_chip[i],3,0);
+        lv_obj_set_style_min_width(at_days_chip[i],46,0);
+        lv_obj_set_style_text_align(at_days[i],LV_TEXT_ALIGN_CENTER,0);
+        lv_obj_set_flex_flow(at_days_chip[i],LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(at_days_chip[i],LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+        lv_obj_align(at_days_chip[i],LV_ALIGN_RIGHT_MID,-5,0);
     }
 
-    static const char *const names[TT_COUNT]={"HIGHEST","CLOSEST","FASTEST"};
+    /* Records: an icon and a value, each in its own color. */
+    static const char *const icons[TT_COUNT]={LV_SYMBOL_UP,LV_SYMBOL_GPS,LV_SYMBOL_CHARGE};
+    static const uint32_t tint[TT_COUNT]={0x6EB6FF,0x7CF5A3,0xFFD184};
     for(int i=0;i<TT_COUNT;i++){
-        lv_obj_t *chip=lv_obj_create(at_root);plain_obj(chip);
-        lv_obj_set_pos(chip,76+i*112,294);lv_obj_set_size(chip,104,56);
-        lv_obj_set_style_radius(chip,14,0);
-        lv_obj_set_style_bg_color(chip,WHITE,0);lv_obj_set_style_bg_opa(chip,LV_OPA_10,0);
-        plain_label(chip,names[i],MUTED,&lv_font_montserrat_12,0,5,104);
-        at_value[i]=plain_label(chip,"--",WHITE,&lv_font_montserrat_16,0,20,104);
-        at_who[i]=plain_label(chip,"",ACCENT_GOLD,&lv_font_montserrat_12,4,38,96);
-        lv_label_set_long_mode(at_who[i],LV_LABEL_LONG_DOT);
-        lv_obj_set_height(at_who[i],lv_font_get_line_height(&lv_font_montserrat_12));
+        lv_obj_t *c=lv_obj_create(at_root);plain_obj(c);
+        lv_obj_set_pos(c,86+i*106,318);lv_obj_set_size(c,96,56);
+        lv_obj_set_style_radius(c,20,0);
+        lv_obj_set_style_bg_color(c,lv_color_hex(tint[i]),0);lv_obj_set_style_bg_opa(c,(lv_opa_t)28,0);
+        plain_label(c,icons[i],lv_color_hex(tint[i]),&lv_font_montserrat_14,0,8,96);
+        at_value[i]=plain_label(c,"--",WHITE,&lv_font_montserrat_16,0,28,96);
     }
-    static const uint32_t line_colors[4]={0x7F91AD,0xB4C3D9,0xFFC857,0xC89BFF};   /* busiest, common, rarest, special */
-    for(int i=0;i<4;i++)at_line[i]=one_line(at_root,lv_color_hex(line_colors[i]),360+i*17);
+    static const uint32_t tag_tint[3]={0xC89BFF,0x9BD27C,0xFF7A7A};   /* VIP, military, emergency */
+    row=at_chip_row(at_root,392,24);
+    for(int i=0;i<3;i++)at_tag[i]=at_chip(row,lv_color_hex(tag_tint[i]),(lv_opa_t)40,lv_color_hex(tag_tint[i]),&lv_font_montserrat_12);
+}
+static void at_tag_set(int i,unsigned n,const char *one,const char *many){
+    char b[24];snprintf(b,sizeof(b),"%u %s",n,n==1?one:many);
+    set_text(at_tag[i],b);
+    at_show(lv_obj_get_parent(at_tag[i]),n>0);
 }
 void sf_alltime_set(const sf_alltime_view_t *v){
     if(!at_root||!v)return;
     set_text(at_headline,v->headline&&v->headline[0]?v->headline:"ALL-TIME LOG");
-    lv_obj_set_style_text_font(at_headline,v->celebrate?&lv_font_montserrat_16:&lv_font_montserrat_14,0);
-    set_text(at_since,v->since?v->since:"");
+    lv_obj_set_style_text_font(at_headline,v->celebrate?&lv_font_montserrat_16:&lv_font_montserrat_12,0);
     set_text(at_count,v->count&&v->count[0]?v->count:"0");
     lv_obj_set_style_text_color(at_count,v->celebrate?ACCENT_GOLD:WHITE,0);
-    set_text(at_words,v->count_words&&v->count_words[0]?v->count_words:"planes seen");
+    lv_obj_t *chips[2]={at_different,at_span};
+    const char *chip_text[2]={v->different,v->span};
+    for(int i=0;i<2;i++){
+        bool have=chip_text[i]&&chip_text[i][0];
+        if(have)set_text(chips[i],chip_text[i]);
+        at_show(lv_obj_get_parent(chips[i]),have);
+    }
+    unsigned top=v->top_count<SF_ALLTIME_TOP?v->top_count:SF_ALLTIME_TOP;
+    at_show(at_empty,top==0);
     for(int i=0;i<SF_ALLTIME_TOP;i++){
-        bool have=(unsigned)i<v->top_count;
-        set_text(at_label[i],have&&v->top_label[i]?v->top_label[i]:i==0&&!v->top_count?"Regulars show up here":"");
-        lv_obj_set_style_text_color(at_label[i],have?WHITE:FAINT,0);
-        set_text(at_type[i],have&&v->top_type[i]?v->top_type[i]:"");
-        set_text(at_days[i],have&&v->top_days[i]?v->top_days[i]:"");
-        lv_obj_set_style_opa(at_rank[i],have?LV_OPA_COVER:LV_OPA_30,0);
+        bool have=(unsigned)i<top;
+        at_show(at_pill[i],have);
+        if(!have)continue;
+        set_text(at_label[i],v->top_label[i]?v->top_label[i]:"");
+        char n[12];snprintf(n,sizeof(n),"%u",v->top_days[i]);
+        set_text(at_days[i],n);
     }
     const char *values[TT_COUNT]={v->highest,v->closest,v->fastest};
-    const char *who[TT_COUNT]={v->highest_who,v->closest_who,v->fastest_who};
-    for(int i=0;i<TT_COUNT;i++){
-        set_text(at_value[i],values[i]&&values[i][0]?values[i]:"--");
-        set_text(at_who[i],who[i]?who[i]:"");
-    }
-    const char *lines[4]={v->busiest,v->common,v->rarest,v->special};
-    for(int i=0;i<4;i++)set_or_hide(at_line[i],lines[i]);
+    for(int i=0;i<TT_COUNT;i++)set_text(at_value[i],values[i]&&values[i][0]?values[i]:"--");
+    at_tag_set(0,v->vip,"VIP","VIP");
+    at_tag_set(1,v->military,"military","military");
+    at_tag_set(2,v->emergency,"emergency","emergencies");
 }
 void sf_alltime_show(bool show){
     if(!at_root)return;

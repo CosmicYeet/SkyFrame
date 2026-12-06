@@ -82,7 +82,7 @@ A banner with a pulse around the rim pops up over any screen for **emergencies, 
 <td valign="top">
 
 ### 📒 All-time log
-Every plane ever counted (each aircraft once a day, within 10 miles): the total, the **five aircraft seen most often** (with how many days), the highest, closest and fastest ever, the busiest day, the most common type, the rarest, and VIP and military counts. It comes up with a logbook-stamp animation for **milestones** (1,000, 5,000, 10,000, then every 10,000), a **new #1**, and a **weekly recap** on Sunday; tap Today's sky or *All-time* in the pull-down panel to see it any time. Kept in its own area of flash, so it survives power cuts and updates, and copied to the microSD card every night as spreadsheets. It never fills up: past 90,000 aircraft, the ones seen on the fewest days, longest ago, make room (totals keep counting).
+Every plane ever counted (each aircraft once a day, within 10 miles), kept simple in pills and chips: the total, how many different and for how many days, the **three aircraft seen most often** (with the number of days each), the highest, closest and fastest ever, and VIP, military and emergency counts. It comes up with a logbook-stamp animation for **milestones** (1,000, 5,000, 10,000, then every 10,000), a **new #1**, and a **weekly recap** on Sunday; tap Today's sky or *All-time* in the pull-down panel to see it any time. Kept in its own area of flash, so it survives power cuts and updates, and copied to the microSD card every night as spreadsheets. It never fills up: past 90,000 aircraft, the ones seen on the fewest days, longest ago, make room (totals keep counting).
 
 </td>
 <td valign="top">

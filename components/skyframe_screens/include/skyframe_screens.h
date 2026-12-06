@@ -168,26 +168,20 @@ void sf_today_show(bool show);
 /* Tapping Today's sky opens the all-time log. */
 void sf_screens_set_alltime_cb(void (*open)(void));
 
-/* "All-time log": the lifetime stats page. Strings are copied; NULL or "" leaves a part out. */
-#define SF_ALLTIME_TOP 5
+/* "All-time log": the lifetime stats page, numbers in pills and chips. Strings are copied;
+   NULL or "" leaves a part out. */
+#define SF_ALLTIME_TOP 3
 typedef struct {
     const char *headline;           /* "ALL-TIME LOG", "MILESTONE", "NEW #1", "WEEKLY RECAP" */
     bool celebrate;                 /* a milestone or a new #1: the headline and count in gold */
-    const char *since;              /* "Since March 4, 2026  *  276 days" */
     const char *count;              /* "12,408" */
-    const char *count_words;        /* "planes seen
-6,912 different" */
-    unsigned top_count;             /* rows below that are filled */
+    const char *different;          /* chip: "6,912 different" or "passed 10,000!" */
+    const char *span;               /* chip: "276 days" */
+    unsigned top_count;             /* pills below that are filled */
     const char *top_label[SF_ALLTIME_TOP];   /* "N512SP" */
-    const char *top_type[SF_ALLTIME_TOP];    /* "C172" */
-    const char *top_days[SF_ALLTIME_TOP];    /* "143 days" */
-    const char *highest, *highest_who;       /* "45,000 ft", "UAL12  B789" */
-    const char *closest, *closest_who;
-    const char *fastest, *fastest_who;
-    const char *busiest;            /* "Busiest day  Mar 14, 2026  *  412 planes" */
-    const char *common;             /* "Most common  Boeing 737-800  *  2,311" */
-    const char *rarest;             /* "Rarest  Boeing 747-8F  *  CLX4421" */
-    const char *special;            /* "3 VIP  *  41 military  *  2 emergencies" */
+    unsigned top_days[SF_ALLTIME_TOP];       /* days seen, shown as a bare number */
+    const char *highest, *closest, *fastest; /* "45,000 ft", "0.2 mi", "691 mph" */
+    unsigned vip, military, emergency;       /* tag chips, each only when not 0 */
 } sf_alltime_view_t;
 void sf_alltime_set(const sf_alltime_view_t *view);
 void sf_alltime_show(bool show);
