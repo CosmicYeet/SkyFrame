@@ -47,7 +47,15 @@ size_t heap_caps_get_total_size(uint32_t caps) { return caps & MALLOC_CAP_SPIRAM
 size_t heap_caps_get_minimum_free_size(uint32_t caps) { return caps & MALLOC_CAP_SPIRAM ? 5u << 20 : 96u << 10; }
 size_t heap_caps_get_largest_free_block(uint32_t caps) { return caps & MALLOC_CAP_SPIRAM ? 4u << 20 : 64u << 10; }
 esp_reset_reason_t esp_reset_reason(void) { return ESP_RST_POWERON; }
-void esp_restart(void) { sim_log('I', TAG, "Restart requested: closing the simulator"); exit(0); }
+static shutdown_handler_t shutdown_handlers[4];
+esp_err_t esp_register_shutdown_handler(shutdown_handler_t handle) {
+    for (int i = 0; i < 4; i++) if (!shutdown_handlers[i]) { shutdown_handlers[i] = handle; return ESP_OK; }
+    return ESP_ERR_NO_MEM;
+}
+void esp_restart(void) {
+    for (int i = 0; i < 4; i++) if (shutdown_handlers[i]) shutdown_handlers[i]();
+    sim_log('I', TAG, "Restart requested: closing the simulator"); exit(0);
+}
 uint32_t esp_random(void) { return ((uint32_t)rand() << 16) ^ (uint32_t)rand() ^ (uint32_t)esp_timer_get_time(); }
 const esp_app_desc_t *esp_app_get_description(void) {
     static esp_app_desc_t d = { .version = SIM_VERSION, .project_name = "SkyFrame",

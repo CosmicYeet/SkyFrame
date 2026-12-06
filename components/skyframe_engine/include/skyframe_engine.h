@@ -42,6 +42,7 @@ typedef struct {
     bool api_ok;             /* successful valid JSON, even if zero targets */
     size_t ignored;
     size_t airport_ground;   /* aircraft on the ground at BWI (within 2.5 miles of it) */
+    float fetched_miles;     /* the radius the reply covered (less than asked: too busy); 0 = unknown */
 } sf_aircraft_result_t;
 
 /* Parse a valid adsb.fi /v2/lat/{lat}/lon/{lon}/dist/{nm} JSON response.
@@ -53,15 +54,32 @@ typedef struct {
    No heap allocation; synchronous parsing; invoke from a network task, not the LVGL draw callback. */
 bool sf_parse_adsb(const char *json, size_t length, double home_lat, double home_lon,
                    double display_miles, sf_aircraft_result_t *out);
+/* Today's sky and the all-time log count every aircraft in the air within a fixed radius,
+   whatever the radar shows: SF_COUNT_MILES, up to SF_COUNT_MAX of them per update (nearest
+   kept). Parked and taxiing aircraft are left out: near an airport they'd swamp the count. */
+#define SF_COUNT_MILES 10.0
+#define SF_COUNT_MAX 250
+typedef struct {
+    sf_plane_t *planes;      /* the caller's array of `cap` */
+    size_t cap, count;
+    size_t dropped;          /* within the radius but past `cap` */
+} sf_tally_list_t;
+/* sf_parse_adsb, and also every aircraft within count_miles into `tally` (NULL: none). The
+   response must cover the larger of the two radii. */
+bool sf_parse_adsb_tally(const char *json, size_t length, double home_lat, double home_lon,
+                         double display_miles, sf_aircraft_result_t *out,
+                         double count_miles, sf_tally_list_t *tally);
 void sf_geo(double home_lat, double home_lon, double lat, double lon,
             float *distance_miles, float *bearing_deg);
 /* An airborne aircraft within activation_miles (parked and taxiing ones don't count). */
 bool sf_has_active_traffic(const sf_aircraft_result_t *r, float activation_miles);
 
 /* Rotation: radar -> weather -> today's sky -> verse -> photos -> birthday -> radar.
-   Today's sky, verse and birthday are optional: a duration of 0 skips them. */
+   Today's sky, verse and birthday are optional: a duration of 0 skips them.
+   The lifetime log is not in the rotation: when it is due (a milestone, the weekly recap) it
+   comes once, after Today's sky; or on request (sf_schedule_jump). */
 typedef enum { SF_SCREEN_RADAR, SF_SCREEN_WEATHER, SF_SCREEN_PHOTOS, SF_SCREEN_VERSE, SF_SCREEN_BIRTHDAY,
-               SF_SCREEN_TODAY, SF_SCREEN_COUNT } sf_screen_t;
+               SF_SCREEN_TODAY, SF_SCREEN_LIFETIME, SF_SCREEN_COUNT } sf_screen_t;
 typedef struct {
     sf_screen_t screen;
     uint32_t phase_start_ms;
@@ -71,6 +89,8 @@ typedef struct {
     uint32_t radar_ms, weather_ms, photos_ms;
     uint32_t verse_ms, birthday_ms;   /* 0 = not in the rotation */
     uint32_t today_ms;                /* 0 = not in the rotation */
+    uint32_t lifetime_ms;             /* how long the lifetime log stays when it comes up */
+    bool lifetime_due;                /* show it once, after Today's sky (or the weather) */
 } sf_scheduler_t;
 /* Screen that follows `current` in the rotation. */
 sf_screen_t sf_schedule_next(const sf_scheduler_t *s, sf_screen_t current);
@@ -79,6 +99,9 @@ void sf_schedule_skip(sf_scheduler_t *s, uint32_t now_ms);
 /* Include or skip the optional screens (seconds; 0 = skip). */
 void sf_schedule_set_optional(sf_scheduler_t *s, unsigned verse_sec, unsigned birthday_sec);
 void sf_schedule_set_today(sf_scheduler_t *s, unsigned seconds);
+void sf_schedule_set_lifetime(sf_scheduler_t *s, unsigned seconds);
+/* The lifetime log should come up at its next turn (cleared once it shows). */
+void sf_schedule_lifetime_due(sf_scheduler_t *s);
 /* Show this screen now (e.g. the radar after tapping a sighting alert); it then runs its normal time. */
 void sf_schedule_jump(sf_scheduler_t *s, sf_screen_t screen, uint32_t now_ms);
 /* Keep the current screen up (call every tick while it should stay): restarts its time. */

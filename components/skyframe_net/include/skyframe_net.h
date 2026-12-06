@@ -4,35 +4,23 @@
 #include <stdint.h>
 #include "esp_err.h"
 #include "skyframe_engine.h"
+#include "skyframe_weather.h"
 
 /* ~1 KB per aircraft in adsb.fi responses; a 100-mile radius near a hub can exceed 400. */
 #define SF_NET_AIRCRAFT_LIMIT (512 * 1024)
 #define SF_NET_WEATHER_LIMIT (24 * 1024)
-#define SF_WEATHER_HOURS 4
-
-typedef struct {
-    float temp_f;
-    float feels_f;           /* NAN when unavailable */
-    float high_f;
-    float low_f;
-    int weather_code;
-    bool is_day;
-    int humidity;            /* %, -1 when unavailable */
-    float wind_mph;          /* NAN when unavailable */
-    float wind_dir_deg;      /* direction the wind comes FROM; NAN when unavailable */
-    int precip_chance;       /* today's max %, -1 when unavailable */
-    char sunrise[6], sunset[6];   /* local "HH:MM", empty when unavailable */
-    char observation_time[40];
-    int utc_offset_s;        /* local time = UTC + this (follows daylight saving) */
-    bool has_utc_offset;
-    bool valid;
-    struct { char time[12]; float temp_f; int weather_code; int precip_chance; bool is_day; bool valid; } hourly[SF_WEATHER_HOURS];
-} sf_weather_t;
+/* After a too-big reply made the aircraft radius smaller: try the whole radius again after this. */
+#define SF_NET_SHRINK_RETRY_US (30LL * 60 * 1000000)
+/* sf_weather_t: skyframe_weather.h */
 
 /* All network calls are BLOCKING; call in a worker task after Wi-Fi is connected.
    Never run these while holding the LVGL/UI mutex. */
 esp_err_t sf_net_get_aircraft(double lat, double lon, float radius_miles,
                              sf_aircraft_result_t *out);
+/* The same, fetching the larger of the two radii, and every aircraft within count_miles
+   into `tally` (sf_parse_adsb_tally). */
+esp_err_t sf_net_get_aircraft_tally(double lat, double lon, float radius_miles, sf_aircraft_result_t *out,
+                                   float count_miles, sf_tally_list_t *tally);
 esp_err_t sf_net_get_weather(double lat, double lon, sf_weather_t *out);
 
 /* Airframe + route details from adsbdb.com for a 6-hex-digit ICAO address.

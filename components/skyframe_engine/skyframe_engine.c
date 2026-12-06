@@ -122,12 +122,15 @@ static bool ranks_before(const sf_plane_t *a,const sf_plane_t *b){
  if(a->on_ground!=b->on_ground)return !a->on_ground;
  return a->distance_miles<b->distance_miles;
 }
-static void process(const char *start,const char *end,double hlat,double hlon,double radius,sf_aircraft_result_t *out){
+static void process(const char *start,const char *end,double hlat,double hlon,double radius,sf_aircraft_result_t *out,
+                    double count_radius,sf_tally_list_t *tally){
  double lat,lon,seen=0;if(!number_field(start,end,"lat",&lat)||!number_field(start,end,"lon",&lon)||fabs(lat)>90||fabs(lon)>180){out->ignored++;return;}
  if(number_field(start,end,"seen_pos",&seen)&&seen>35){out->ignored++;return;}
  sf_plane_t p={0};p.latitude=lat;p.longitude=lon;p.position_age_s=(float)(seen>0?seen:0);
  sf_geo(hlat,hlon,lat,lon,&p.distance_miles,&p.bearing_deg);
- if(p.distance_miles>radius){out->ignored++;return;}
+ bool shown=p.distance_miles<=radius,counted=tally&&p.distance_miles<=count_radius;
+ if(!shown)out->ignored++;
+ if(!shown&&!counted)return;
  str_field(start,end,"flight",p.callsign,sizeof(p.callsign));
  str_field(start,end,"hex",p.icao,sizeof(p.icao));
  if(!p.callsign[0])snprintf(p.callsign,sizeof(p.callsign),"%s",p.icao[0]?p.icao:"UNKNOWN");
@@ -153,6 +156,16 @@ static void process(const char *start,const char *end,double hlat,double hlon,do
  if(number_field(start,end,"track",&v)||number_field(start,end,"true_heading",&v)){
   p.heading_deg=(float)fmod(v+360.0,360.0);p.has_heading=true;
  }
+ if(counted&&!p.on_ground){   /* in the air; nearest kept when there are more than fit */
+  if(tally->count<tally->cap)tally->planes[tally->count++]=p;
+  else{
+   tally->dropped++;
+   size_t far=0;
+   for(size_t k=1;k<tally->count;k++)if(tally->planes[k].distance_miles>tally->planes[far].distance_miles)far=k;
+   if(tally->count&&p.distance_miles<tally->planes[far].distance_miles)tally->planes[far]=p;
+  }
+ }
+ if(!shown)return;
  /* Count what sits on the ground at the airport (surface vehicles aside) for its label. */
  if(p.on_ground&&p.category[0]!='C'){
   float d,b;sf_geo(SF_BWI_LATITUDE,SF_BWI_LONGITUDE,lat,lon,&d,&b);
@@ -165,28 +178,41 @@ static void process(const char *start,const char *end,double hlat,double hlon,do
  out->planes[i]=p;
 }
 bool sf_parse_adsb(const char *json,size_t length,double lat,double lon,double radius,sf_aircraft_result_t *out){
+ return sf_parse_adsb_tally(json,length,lat,lon,radius,out,0,NULL);
+}
+bool sf_parse_adsb_tally(const char *json,size_t length,double lat,double lon,double radius,sf_aircraft_result_t *out,
+                         double count_radius,sf_tally_list_t *tally){
  if(!out)return false;
  memset(out,0,sizeof(*out));
+ if(tally){tally->count=0;tally->dropped=0;if(!tally->planes)tally->cap=0;}
  if(!json||!length||length>SF_ADSB_MAX_BYTES||fabs(lat)>90||fabs(lon)>180||radius<=0)return false;
  const char *end=json+length,*start=skip_ws(json,end),*v=NULL,*ve=NULL;
  if(start>=end||*start!='{'||!field(start,end,"ac",&v,&ve)||*v!='[')return false;
  const char *p=skip_ws(v+1,ve);
  while(p<ve&&*p!=']'){
-  const char *obj=p;p=skip_value(p,ve,0);if(!p||*obj!='{')return false;
-  process(obj,p,lat,lon,radius,out);
-  p=skip_ws(p,ve);if(*p==',')p=skip_ws(p+1,ve);else if(*p!=']')return false;
+  const char *obj=p;p=skip_value(p,ve,0);if(!p||*obj!='{')goto fail;
+  process(obj,p,lat,lon,radius,out,count_radius,tally);
+  p=skip_ws(p,ve);if(*p==',')p=skip_ws(p+1,ve);else if(*p!=']')goto fail;
  }
- if(p>=ve||*p!=']')return false;
+ if(p>=ve||*p!=']')goto fail;
  /* Ensure the envelope is complete, not a truncated upstream response. */
- const char *full=skip_value(start,end,0);if(!full||skip_ws(full,end)!=end)return false;
+ const char *full=skip_value(start,end,0);if(!full||skip_ws(full,end)!=end)goto fail;
  out->api_ok=true;return true;
+fail:   /* nothing half-read is counted */
+ if(tally)tally->count=tally->dropped=0;
+ return false;
 }
 bool sf_has_active_traffic(const sf_aircraft_result_t *r,float miles){
  if(!r||!r->api_ok)return false;
  for(size_t i=0;i<r->count;i++)if(!r->planes[i].on_ground&&r->planes[i].distance_miles<=miles)return true;
  return false;
 }
-void sf_schedule_init(sf_scheduler_t *s,uint32_t now){memset(s,0,sizeof(*s));s->screen=SF_SCREEN_RADAR;s->phase_start_ms=now;s->radar_ms=120000;s->weather_ms=30000;s->photos_ms=60000;}
+void sf_schedule_init(sf_scheduler_t *s,uint32_t now){memset(s,0,sizeof(*s));s->screen=SF_SCREEN_RADAR;s->phase_start_ms=now;s->radar_ms=120000;s->weather_ms=30000;s->photos_ms=60000;s->lifetime_ms=40000;}
+/* Move on to the next screen; the lifetime log, once there, is no longer due. */
+static void advance(sf_scheduler_t *s,uint32_t now){
+ s->screen=sf_schedule_next(s,s->screen);s->phase_start_ms=now;s->quiet_timing=false;
+ if(s->screen==SF_SCREEN_LIFETIME)s->lifetime_due=false;
+}
 sf_screen_t sf_schedule_tick(sf_scheduler_t *s,uint32_t now,bool ok,bool active,bool details){
  /* Clock rollovers work for any interval under 49 days. Caller should tick at least once a second. */
  static const uint32_t quiet_ms=30000;
@@ -204,11 +230,10 @@ sf_screen_t sf_schedule_tick(sf_scheduler_t *s,uint32_t now,bool ok,bool active,
   return s->screen;
  }
  uint32_t length=s->screen==SF_SCREEN_WEATHER?s->weather_ms:s->screen==SF_SCREEN_PHOTOS?s->photos_ms:
-                 s->screen==SF_SCREEN_VERSE?s->verse_ms:s->screen==SF_SCREEN_TODAY?s->today_ms:s->birthday_ms;
+                 s->screen==SF_SCREEN_VERSE?s->verse_ms:s->screen==SF_SCREEN_TODAY?s->today_ms:
+                 s->screen==SF_SCREEN_LIFETIME?s->lifetime_ms:s->birthday_ms;
  /* An optional screen switched off while showing (e.g. birthday dismissed) ends at once. */
- if(elapsed>=length){
-  s->screen=sf_schedule_next(s,s->screen);s->phase_start_ms=now;s->quiet_timing=false;
- }
+ if(elapsed>=length)advance(s,now);
  return s->screen;
 }
 /* ---- Birthdays ------------------------------------------------------------ */
@@ -271,16 +296,19 @@ const char *sf_ordinal_suffix(int n){
 sf_screen_t sf_schedule_next(const sf_scheduler_t *s,sf_screen_t current){
  switch(current){
  case SF_SCREEN_RADAR:   return SF_SCREEN_WEATHER;
- case SF_SCREEN_WEATHER: return s&&s->today_ms?SF_SCREEN_TODAY:s&&s->verse_ms?SF_SCREEN_VERSE:SF_SCREEN_PHOTOS;
- case SF_SCREEN_TODAY:   return s&&s->verse_ms?SF_SCREEN_VERSE:SF_SCREEN_PHOTOS;
+ case SF_SCREEN_WEATHER: /* without Today's sky, on as if after it */
+                         if(s&&s->today_ms)return SF_SCREEN_TODAY;
+                         return sf_schedule_next(s,SF_SCREEN_TODAY);
+ case SF_SCREEN_TODAY:   if(s&&s->lifetime_due&&s->lifetime_ms)return SF_SCREEN_LIFETIME;
+                         return sf_schedule_next(s,SF_SCREEN_LIFETIME);
+ case SF_SCREEN_LIFETIME:return s&&s->verse_ms?SF_SCREEN_VERSE:SF_SCREEN_PHOTOS;
  case SF_SCREEN_VERSE:   return SF_SCREEN_PHOTOS;
  case SF_SCREEN_PHOTOS:  return s&&s->birthday_ms?SF_SCREEN_BIRTHDAY:SF_SCREEN_RADAR;
  default:                return SF_SCREEN_RADAR;
  }
 }
 void sf_schedule_skip(sf_scheduler_t *s,uint32_t now){
- if(!s)return;
- s->screen=sf_schedule_next(s,s->screen);s->phase_start_ms=now;s->quiet_timing=false;
+ if(s)advance(s,now);
 }
 void sf_schedule_set_optional(sf_scheduler_t *s,unsigned verse_sec,unsigned birthday_sec){
  if(!s)return;
@@ -290,12 +318,19 @@ void sf_schedule_set_optional(sf_scheduler_t *s,unsigned verse_sec,unsigned birt
 void sf_schedule_set_today(sf_scheduler_t *s,unsigned sec){
  if(s)s->today_ms=sec<=600?sec*1000u:600000u;
 }
+void sf_schedule_set_lifetime(sf_scheduler_t *s,unsigned sec){
+ if(s)s->lifetime_ms=sec<=600?sec*1000u:600000u;
+}
+void sf_schedule_lifetime_due(sf_scheduler_t *s){
+ if(s)s->lifetime_due=true;
+}
 void sf_schedule_hold(sf_scheduler_t *s,uint32_t now){
  if(s){s->phase_start_ms=now;s->quiet_timing=false;}
 }
 void sf_schedule_jump(sf_scheduler_t *s,sf_screen_t screen,uint32_t now){
  if(!s||screen>=SF_SCREEN_COUNT)return;
  s->screen=screen;s->phase_start_ms=now;s->quiet_timing=false;
+ if(screen==SF_SCREEN_LIFETIME)s->lifetime_due=false;
 }
 
 void sf_schedule_set_durations(sf_scheduler_t *s,unsigned radar,unsigned weather,unsigned photos){

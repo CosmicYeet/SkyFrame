@@ -11,6 +11,16 @@ void sf_weather_show(bool show);
 void sf_photo_show(bool show);
 /* Current conditions, today's range, details and the next SF_WEATHER_HOURS hours. */
 void sf_weather_update(const sf_weather_t *weather);
+/* The forecast page over the weather page (swipe up, or "Forecast" at its foot): the next 24
+   hours, the week and today's details, from the last sf_weather_update. */
+bool sf_weather_forecast_available(void);
+void sf_weather_forecast_open(void);
+void sf_weather_forecast_close(void);
+bool sf_weather_forecast_is_open(void);
+/* The local hour, "YYYY-MM-DDTHH" ("" or NULL: unknown): the forecast leaves out what's past. */
+void sf_weather_set_now(const char *iso_hour);
+/* Back to "Waiting for weather", forgetting what was shown. */
+void sf_weather_clear(void);
 /* Advance one photo every 10 seconds, when in slideshow mode. */
 void sf_photo_tick(uint32_t now_ms);
 /* Why the slideshow has nothing new to show (shown until the first photo appears). */
@@ -70,7 +80,12 @@ void sf_screens_set_birthday_dismiss_cb(void (*cb)(void));
 typedef enum {
     SF_TEST_OWNER_BIRTHDAY, SF_TEST_FAMILY_BIRTHDAY, SF_TEST_TRAFFIC, SF_TEST_NIGHT,
     SF_TEST_TOUR, SF_TEST_USB, SF_TEST_WIFI, SF_TEST_WX_ALERT, SF_TEST_SIGHTING, SF_TEST_TODAY,
-    SF_TEST_OVERHEAD, SF_TEST_ISS, SF_TEST_SPLASH, SF_TEST_SATELLITE, SF_TEST_RANGES, SF_TEST_UPDATE,   /* "Check for updates": not a timed test */
+    SF_TEST_OVERHEAD, SF_TEST_ISS, SF_TEST_SPLASH, SF_TEST_SATELLITE, SF_TEST_RANGES,
+    SF_TEST_ALLTIME, SF_TEST_MILESTONE,   /* the all-time log with sample numbers */
+    SF_TEST_FORECAST,     /* the forecast page (the real one, or a sample week) */
+    SF_TEST_UPDATE,   /* "Check for updates": not a timed test */
+    SF_TEST_BACKUP,   /* "Copy log to card": not a timed test either */
+    SF_TEST_LIFE_RESET,   /* "Reset all-time stats", sent only once its confirmation is accepted */
     SF_TEST_RESTART, SF_TEST_EXIT, SF_TEST_COUNT,
     SF_TEST_STOP,         /* not a menu item: the badge was tapped, back to the menu */
     SF_TEST_NEXT          /* not a menu item: "Next birthday" during the family birthday test */
@@ -96,6 +111,10 @@ typedef struct {
     char update[64];               /* updates: "Up to date (v0.5.0)", "Installing v0.5.1... 40%" */
     char crash[48];                /* last saved crash, "" if none */
     char iss[48];                  /* next visible space station pass, "Sat 6:06 PM, 52 deg high" */
+    char lifelog[80];              /* all-time log: "12,408 seen  *  Copied at 4:00 AM (310 KB)" */
+    char backup[48];               /* the card copy alone: "Copying to the card..." */
+    char lifecount[64];            /* for the reset's confirmation: "12,408 sightings of 6,912 aircraft" */
+    char lifereset[48];            /* how a reset went: "All-time stats reset" ("" before one) */
 } sf_system_stats_t;
 void sf_test_menu_set_stats(const sf_system_stats_t *stats);
 void sf_screens_set_test_cb(void (*enter)(void), void (*action)(sf_test_action_t action));
@@ -142,6 +161,32 @@ void sf_today_set(const sf_today_view_t *view);
    drawn plane. The page takes ownership and frees it when replaced; false: not taken. */
 bool sf_today_set_photo(uint16_t *pixels);
 void sf_today_show(bool show);
+/* Tapping Today's sky opens the all-time log. */
+void sf_screens_set_alltime_cb(void (*open)(void));
+
+/* "All-time log": the lifetime stats page. Strings are copied; NULL or "" leaves a part out. */
+#define SF_ALLTIME_TOP 5
+typedef struct {
+    const char *headline;           /* "ALL-TIME LOG", "MILESTONE", "NEW #1", "WEEKLY RECAP" */
+    bool celebrate;                 /* a milestone or a new #1: the headline and count in gold */
+    const char *since;              /* "Since March 4, 2026  *  276 days" */
+    const char *count;              /* "12,408" */
+    const char *count_words;        /* "planes seen
+6,912 different" */
+    unsigned top_count;             /* rows below that are filled */
+    const char *top_label[SF_ALLTIME_TOP];   /* "N512SP" */
+    const char *top_type[SF_ALLTIME_TOP];    /* "C172" */
+    const char *top_days[SF_ALLTIME_TOP];    /* "143 days" */
+    const char *highest, *highest_who;       /* "45,000 ft", "UAL12  B789" */
+    const char *closest, *closest_who;
+    const char *fastest, *fastest_who;
+    const char *busiest;            /* "Busiest day  Mar 14, 2026  *  412 planes" */
+    const char *common;             /* "Most common  Boeing 737-800  *  2,311" */
+    const char *rarest;             /* "Rarest  Boeing 747-8F  *  CLX4421" */
+    const char *special;            /* "3 VIP  *  41 military  *  2 emergencies" */
+} sf_alltime_view_t;
+void sf_alltime_set(const sf_alltime_view_t *view);
+void sf_alltime_show(bool show);
 
 /* Sighting alert: a banner above every screen with a pulse around the rim; it leaves by
    itself after `seconds`. NULL hides it at once. Tapping it calls the tap callback. */
@@ -165,11 +210,12 @@ void sf_sighting_show(const sf_sighting_view_t *view);
    it, or after 20 s untouched. */
 typedef enum { SF_QUICK_RADAR, SF_QUICK_WEATHER, SF_QUICK_PHOTOS, SF_QUICK_TODAY, SF_QUICK_PAUSE,
                SF_QUICK_SETTINGS, SF_QUICK_USB, SF_QUICK_TRANSITIONS, SF_QUICK_SATELLITE,
-               SF_QUICK_RANGE } sf_quick_action_t;   /* RANGE: the next radar range preset */
+               SF_QUICK_RANGE, SF_QUICK_ALLTIME } sf_quick_action_t;   /* RANGE: the next radar range preset */
 typedef struct {
     int brightness;          /* percent of SkyFrame's automatic level, 10-100 */
     bool paused;
     bool today_available;    /* Today's sky has something to show */
+    bool alltime_available;  /* the all-time log has something to show */
     bool usb_available;      /* a computer is on the USB port: file transfer can start */
     bool transitions;        /* page transition animations on (the switch) */
     bool satellite;          /* the radar over a satellite picture (the switch) */
@@ -188,10 +234,11 @@ void sf_quick_close(void);
    ready at once. Then switch screens and call sf_transition_reveal().
    SWEEP: the radar's last sweep wipes it away. FLYOVER: a jet crosses at 45 degrees.
    PING: a radar ring opens. SUNRISE: a sun rises from below. CONFETTI: an iris ringed with
-   confetti. PAGE: a page turn. BOOK: a book closes and opens. FADE: a cross-fade. */
+   confetti. PAGE: a page turn. BOOK: a book closes and opens. FADE: a cross-fade.
+   STAMP: a logbook stamp thumps down and its ink spreads out over the all-time log. */
 typedef enum { SF_TRANSITION_NONE, SF_TRANSITION_FADE, SF_TRANSITION_SWEEP, SF_TRANSITION_PAGE,
                SF_TRANSITION_BOOK, SF_TRANSITION_FLYOVER, SF_TRANSITION_PING, SF_TRANSITION_SUNRISE,
-               SF_TRANSITION_CONFETTI } sf_transition_t;
+               SF_TRANSITION_CONFETTI, SF_TRANSITION_STAMP } sf_transition_t;
 bool sf_transition_begin(sf_transition_t kind);   /* false: none started (switch at once) */
 /* Where the old screen is copied from: the panel's frame buffer (480x480 RGB565). */
 void sf_screens_set_frame_source(const void *(*frame)(void));

@@ -12,8 +12,8 @@
 
 <p align="center">
   A round touch-screen display for the home that shows the planes flying overhead on a classic radar,<br>
-  the weather and severe-weather alerts, a daily summary of the sky, a family photo slideshow,<br>
-  the verse of the day, and birthdays.<br>
+  the weather with a 7-day forecast and severe-weather alerts, a daily summary of the sky and an all-time logbook,<br>
+  a family photo slideshow, the verse of the day, and birthdays.<br>
   It runs unattended and recovers from power cuts, Wi-Fi drops and missing data on its own.
 </p>
 
@@ -40,7 +40,7 @@ A details page with a **photo of that exact airplane** (it fades in over a typic
 <td valign="top">
 
 ### ⛅ Weather
-Temperature and conditions with drawn icons, feels-like, today's low/high bar, humidity, wind, chance of rain, the next sunrise or sunset, a four-hour forecast and a large clock. **Severe-weather alerts** from the National Weather Service appear as a colored card (warning, watch, advisory); tap it for the full text, or swipe it aside to hide it for 5 minutes (a new or more severe alert shows at once).
+Temperature and conditions with drawn icons, feels-like, today's low/high bar, humidity, wind, chance of rain, the next sunrise or sunset, a four-hour forecast and a large clock (**swipe up** for the [forecast](#-forecast)). **Severe-weather alerts** from the National Weather Service appear as a colored card (warning, watch, advisory); tap it for the full text, or swipe it aside to hide it for 5 minutes (a new or more severe alert shows at once).
 
 </td>
 <td valign="top">
@@ -68,13 +68,27 @@ On a family member's birthday their photo and age join the rotation all day. The
 <td valign="top">
 
 ### 📊 Today's sky
-A daily summary in the rotation: how many planes passed, a photo of the **rarest aircraft** seen today, the highest, closest and fastest, planes per hour, and any VIP or military flights. Starts over at midnight.
+A daily summary in the rotation: how many planes passed, a photo of the **rarest aircraft** seen today, the highest, closest and fastest, planes per hour, and any VIP or military flights. It counts every airborne plane within **10 miles**, whatever radius the radar shows, so the numbers stay comparable. Starts over at midnight; tap it for the all-time log.
 
 </td>
 <td valign="top">
 
 ### 🔔 Sighting alerts
 A banner with a pulse around the rim pops up over any screen for **emergencies, Air Force One and VIP flights, military aircraft** and the types you pick (any 747 by default). A shorter **"Overhead now"** card appears when a plane passes within about a mile. Tap either to see it on the radar. **Space station passes:** when the ISS will be visible overhead (dark sky, station in sunlight, at least 20° up), a card says when and where to look ("ISS TONIGHT: 6:06 PM, from the northwest", then which way it crosses), and again 5 minutes before.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 📒 All-time log
+Every plane ever counted (each aircraft once a day, within 10 miles): the total, the **five aircraft seen most often** (with how many days), the highest, closest and fastest ever, the busiest day, the most common type, the rarest, and VIP and military counts. It comes up with a logbook-stamp animation for **milestones** (1,000, 5,000, 10,000, then every 10,000), a **new #1**, and a **weekly recap** on Sunday; tap Today's sky or *All-time* in the pull-down panel to see it any time. Kept in its own area of flash, so it survives power cuts and updates, and copied to the microSD card every night as spreadsheets. It never fills up: past 90,000 aircraft, the ones seen on the fewest days, longest ago, make room (totals keep counting).
+
+</td>
+<td valign="top">
+
+### 🗓️ Forecast
+**Swipe up** on the weather (or tap *Forecast* at its foot): a one-line outlook ("Rain likely around 8 PM"), the **next 24 hours** in a strip you scroll sideways with icons, a temperature curve and rain chances, and the **next 7 days** with each day's low-high bar on the week's scale (a dot marks the temperature now), plus today's UV index, rain total, wind gusts, daylight, sunrise and sunset. Swipe down or tap *Done* to close.
 
 </td>
 </tr>
@@ -121,9 +135,11 @@ The first build downloads LVGL, esp_jpeg, cJSON, mDNS and TinyUSB through the co
 |---|---|---|
 | Swipe down from the top | Any screen | The [pull-down panel](#pull-down-panel) |
 | Tap a plane | Radar | Opens its details page; tap again to close, scroll for the record |
+| Swipe up | Weather | The [forecast](#-forecast): next 24 hours and 7 days |
 | Tap an alert | Weather | The full National Weather Service text |
 | Swipe an alert sideways | Weather | Hides it for 5 minutes |
 | Swipe left or right | Photos | Next photo, with a page turn |
+| Tap | Today's sky | The [all-time log](#-all-time-log) |
 | Long press | Any screen | Skips to the next screen, which then runs its usual time |
 | Hold **5 s** | Any screen | Settings screen with QR codes for the web pages |
 | Hold **5 s** | Settings screen | [Test mode](#test-mode) |
@@ -138,7 +154,7 @@ Swipe down from the top third of any screen:
 |---|---|
 | Status line | The time and Wi-Fi |
 | Brightness | Brighter or dimmer than the automatic level (evening and night dimming still apply); remembered |
-| Radar · Weather · Today · Photos | Jump straight to that screen |
+| Radar · Weather · Today · All-time · Photos | Jump straight to that screen |
 | Pause | Stay on the current screen (resumes by itself after an hour) |
 | USB | Hand the microSD card to a connected computer |
 | Settings | The settings screen with its QR codes |
@@ -193,7 +209,11 @@ Format the card **FAT32**. SkyFrame never formats a card itself.
 /planes/missing.txt types SkyFrame saw without a photo (written by SkyFrame)
 /birthdays.txt      family birthdays (see tools/birthdays.example.txt)
 /birthdays/         their photos, e.g. alex.jpg
+/alltime/           the all-time log as spreadsheets, copied every night at 4 AM (written by SkyFrame):
+                    summary.csv, types.csv, aircraft.csv (every aircraft, most days first)
 ```
+
+A reset of the all-time log (test mode) renames the card's copy to `alltime-before-reset-YYYY-MM-DD` first, so the old numbers are kept.
 
 | Content | How |
 |---|---|
@@ -226,10 +246,14 @@ Hold any screen for 5 s to open settings, then hold the settings screen's backgr
 | Sighting alert | An Air Force One banner over the weather; tap it for the radar | 25 s |
 | Overhead now | A sample "Overhead now" card | 12 s |
 | Space station | A sample "ISS in 5 minutes" card (the **System** panel shows the real next pass) | 15 s |
+| All-time log / Milestone | The all-time log with sample numbers, as itself and as a milestone | 25 s |
+| Forecast | The forecast page (the real one, or a sample week before the first weather) | 60 s |
 | Check for updates | Checks for a newer version now and installs it; the button shows the result or the progress | |
+| Copy log to card | Copies the all-time log to the microSD card now | |
+| Reset all-time stats | Deletes the all-time log, after a confirmation (the card's copy is kept, renamed) | |
 | Restart | Restarts SkyFrame | |
 
-The **System** panel shows CPU load per core, free memory, chip temperature, battery voltage, microSD space, Wi-Fi signal and channel, IP address, uptime, start count, the reason for the last restart, the last saved crash, and the update status. Tap the yellow **TEST** banner to stop a test early. Nothing in test mode is saved.
+The **System** panel shows CPU load per core, free memory, chip temperature, battery voltage, microSD space, Wi-Fi signal and channel, IP address, uptime, start count, the reason for the last restart, the last saved crash, the update status, and the all-time log's size and last card copy. Tap the yellow **TEST** banner to stop a test early. Previews change nothing; the **Device** buttons (updates, card copy, reset, restart) are real.
 
 The serial log adds a line every 30 s with CPU load, free memory and frame timing (frames per second, drawing time per frame), and every 5 minutes the stack each task has left: useful for comparing builds on the device.
 
@@ -257,7 +281,8 @@ Publishing a release (tests, simulator, signed build, tag and GitHub release in 
 ```
 
 The flash is split into two 6 MB firmware slots plus a crash-report area (`partitions.csv`).
-Changing that layout can only be installed over USB; the settings area never moves.
+Changing that layout can only be installed over USB; the settings area never moves. The last
+3.6 MB, after the partitions, hold the all-time log, which updates never touch.
 
 ## PC simulator
 
@@ -290,8 +315,9 @@ GitHub shows both as interactive 3D models: open a file to rotate it.
 |---|---|
 | `main/main.c` | Startup, display loop, traffic/weather/info workers, screen scheduling, test mode |
 | `main/birthdays.c`, `plane_library.c` | Birthdays and offline plane photos on the microSD card |
+| `main/lifetime_flash.c` | The all-time log's flash area |
 | `main/{LCD,Touch,I2C,LVGL}_Driver`, `EXIO`, `SD_Card` | Board drivers (from Waveshare's demo, updated for ESP-IDF 6) |
-| `components/skyframe_engine` | ADS-B parser, geo math, screen scheduler, Today's sky tally and special-traffic rules |
+| `components/skyframe_engine` | ADS-B parser, geo math, screen scheduler, Today's sky tally, the all-time log (and its power-cut-safe flash store), forecast helpers and special-traffic rules |
 | `components/skyframe_ui` | Radar, aircraft icons and the details page |
 | `components/skyframe_screens` | Weather and alerts, slideshow, verse, birthdays, Today's sky, settings and test screens, pull-down panel, banners, screen transitions, startup screen |
 | `components/skyframe_net` | HTTPS: adsb.fi, Open-Meteo, National Weather Service, adsbdb, BibleGateway, photo downloads |

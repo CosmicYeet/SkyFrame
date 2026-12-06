@@ -9,9 +9,12 @@
 #include <string.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <errno.h>
+#include <sys/stat.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
@@ -33,6 +36,8 @@
 #include "SD_MMC.h"
 #include "skyframe_engine.h"
 #include "skyframe_today.h"
+#include "skyframe_lifetime.h"
+#include "lifetime_flash.h"
 #include "skyframe_controller.h"
 #include "skyframe_net.h"
 #include "skyframe_ui.h"
@@ -96,6 +101,11 @@ typedef struct {
         struct { char icao[9]; uint16_t *pixels; } photo;
         sf_pass_t iss;   /* the next visible space station pass (valid=false: none in a day) */
     } data;
+    /* MSG_TRAFFIC: every aircraft within SF_COUNT_MILES, for the tallies (PSRAM, NULL: none).
+       Ownership travels with the message. */
+    sf_plane_t *tally;
+    uint16_t tally_count, tally_dropped;
+    bool tally_counted;                  /* counted (tally may be NULL: none in the air) */
 } app_msg_t;
 typedef struct { char icao[9], callsign[12], type_code[8]; } info_req_t;
 /* Keyed on airframe and callsign (the route depends on the flight); 64-bit age never wraps. */
@@ -105,7 +115,11 @@ static sf_config_t cfg;
 static sf_controller_t ctrl;
 static QueueHandle_t mailbox;
 static QueueHandle_t info_requests;
-static sf_weather_t last_weather;
+/* The last weather report, kept in PSRAM once the first one comes (internal RAM is for
+   Wi-Fi and TLS); until then an empty one, in flash. */
+static const sf_weather_t no_weather;
+static const sf_weather_t *last_weather=&no_weather;
+static bool forecast_test_opened;        /* test mode > Forecast: the page was opened */
 static info_cache_entry_t *info_cache;   /* ROUTE_CACHE_SLOTS entries in PSRAM */
 static unsigned info_cache_next;
 static uint32_t last_motion_ms;
@@ -253,9 +267,26 @@ static void network_task(void *arg) {
         if ((int32_t)(now-next_air)>=0) {
             memset(msg,0,sizeof(*msg));
             msg->type=MSG_TRAFFIC;
-            esp_err_t rc=sf_net_get_aircraft(cfg.latitude,cfg.longitude,(float)radar_miles(),&msg->data.aircraft);
-            if (rc==ESP_OK) send_message(msg);
-            else ESP_LOGW(TAG,"Aircraft request failed: %s",esp_err_to_name(rc));
+            /* Fetched to the larger of the radar's radius and the counting radius: the radar
+               shows its own, Today's sky and the all-time log count to SF_COUNT_MILES. */
+            sf_tally_list_t tally={heap_caps_malloc(SF_COUNT_MAX*sizeof(sf_plane_t),MALLOC_CAP_SPIRAM),SF_COUNT_MAX,0,0};
+            if(!tally.planes) tally.cap=0;
+            bool counting=tally.planes!=NULL;
+            esp_err_t rc=sf_net_get_aircraft_tally(cfg.latitude,cfg.longitude,(float)radar_miles(),&msg->data.aircraft,
+                                                   (float)SF_COUNT_MILES,tally.planes?&tally:NULL);
+            if (rc==ESP_OK) {
+                if(tally.planes && !tally.count) { free(tally.planes); tally.planes=NULL; }   /* none: nothing to send */
+                else if(tally.planes) {   /* only what it holds waits in the queue */
+                    sf_plane_t *fit=heap_caps_realloc(tally.planes,tally.count*sizeof(sf_plane_t),MALLOC_CAP_SPIRAM);
+                    if(fit) tally.planes=fit;
+                }
+                msg->tally_counted=counting;
+                msg->tally=tally.planes; msg->tally_count=(uint16_t)tally.count; msg->tally_dropped=(uint16_t)tally.dropped;
+                if(!send_message(msg)) free(tally.planes);
+            } else {
+                free(tally.planes);
+                ESP_LOGW(TAG,"Aircraft request failed: %s",esp_err_to_name(rc));
+            }
             next_air=now_ms()+AIRCRAFT_POLL_MS;
         }
         now=now_ms();
@@ -412,7 +443,7 @@ static void cycle_screen(void) {
     sf_schedule_skip(&ctrl.scheduler,now_ms());
 }
 
-static void count_today(const sf_aircraft_result_t *result);
+static void count_today(const sf_plane_t *planes, size_t count);
 static void check_sightings(const sf_aircraft_result_t *result);
 /* Types seen in traffic, each checked once per boot against the card's type photos; the
    ones without a photo are listed for tools/prepare_plane_photos.py --missing. */
@@ -438,16 +469,31 @@ static void note_types(const sf_aircraft_result_t *r) {
     }
     if(today_photo_task) xTaskNotifyGive(today_photo_task);
 }
-static void apply_aircraft(const sf_aircraft_result_t *result) {
+static void apply_aircraft(const app_msg_t *m) {
+    const sf_aircraft_result_t *result=&m->data.aircraft;
     sf_controller_aircraft(&ctrl,result,now_ms());
-    if(result->api_ok) { count_today(result); check_sightings(result); note_types(result); }
-    ESP_LOGI(TAG,"Aircraft: %u within %u miles, ignored %u",(unsigned)result->count,
-             radar_miles(),(unsigned)result->ignored);
+    if(result->api_ok) {
+        /* No counting list (no memory for it this time): nothing is counted, rather than
+           counting the radar's planes to a different radius. */
+        if(m->tally || m->tally_counted) count_today(m->tally,m->tally_count);
+        check_sightings(result); note_types(result);
+    }
+    char covered[48]="";
+    if(result->fetched_miles>0 && result->fetched_miles<(float)radar_miles())
+        snprintf(covered,sizeof(covered)," (busy: only the nearest %.0f miles)",result->fetched_miles);
+    ESP_LOGI(TAG,"Aircraft: %u within %u miles%s, ignored %u; %u counted within %.0f miles%s",(unsigned)result->count,
+             radar_miles(),covered,(unsigned)result->ignored,(unsigned)m->tally_count,SF_COUNT_MILES,
+             m->tally_dropped?" (too many: some not counted)":"");
 }
 
 static void save_utc_offset(int32_t offset);
+static uint32_t weather_at;   /* when the last good weather report came */
+static bool have_weather_at;
 static void show_weather(const sf_weather_t *w) {
-    last_weather=*w;
+    static sf_weather_t *kept;
+    if(!kept) kept=heap_caps_malloc(sizeof(*kept),MALLOC_CAP_SPIRAM);
+    if(kept) { *kept=*w; last_weather=kept; }
+    if(w->valid) { weather_at=now_ms(); have_weather_at=true; }
     if(w->valid&&w->has_utc_offset) save_utc_offset(w->utc_offset_s);
     sf_weather_update(w);
 }
@@ -468,6 +514,20 @@ static bool wx_alerts_changed;            /* new alerts, or a test began or ende
 static sf_today_t *today;                 /* today's tally (PSRAM) */
 static void refresh_today(void);
 static void request_today_photo(const char *type);
+/* The lifetime log: defined further down. */
+typedef enum { LIFE_WHY_NONE, LIFE_WHY_MILESTONE, LIFE_WHY_TOP, LIFE_WHY_RECAP } life_why_t;
+static sf_lifetime_t *life;               /* PSRAM */
+static void refresh_alltime(life_why_t why, uint32_t milestone);
+static void show_sample_alltime(bool milestone);
+static bool life_backup_requested;        /* test mode: copy the log to the card now */
+static char life_backup_status[48];
+static char life_reset_status[48];          /* test mode: how "Reset all-time stats" went */
+static void life_reset(void);
+static bool life_reset_unsaved, life_reset_wanted;   /* defined with the reset, further down */
+static volatile bool life_keeping;
+static bool life_keep_wanted;
+static int life_keep_result;
+static void with_commas(uint32_t v, char *out, size_t cap);
 static void show_sample_today(void);
 static void show_sample_sighting(void);
 static bool sample_banner;              /* the sighting banner up is a test sample */
@@ -621,6 +681,62 @@ static void clear_preview_birthdays(void) {
     update_optional_screens();
     birthdays_refresh();              /* bring back today's real reminders, if any */
 }
+/* Test mode > Forecast: the real forecast when there is one, else made-up weather for a
+   week (the page needs the hours and days that only a fetch brings). */
+static bool sample_weather_shown;
+static bool local_time(struct tm *out);
+static bool local_tm(time_t t, struct tm *out);
+static void show_forecast_test(void) {
+    if(last_weather->valid && last_weather->day_count && last_weather->hour_count) return;   /* the real one */
+    sf_weather_t *w=heap_caps_calloc(1,sizeof(*w),MALLOC_CAP_SPIRAM);
+    if(!w) return;
+    struct tm lt;
+    bool known=local_time(&lt);
+    int hour=known?lt.tm_hour:10;
+    w->valid=true; w->temp_f=48; w->feels_f=44; w->high_f=58; w->low_f=41; w->weather_code=2; w->is_day=true;
+    w->humidity=62; w->wind_mph=9; w->wind_dir_deg=300; w->precip_chance=40;
+    snprintf(w->sunrise,sizeof(w->sunrise),"07:11"); snprintf(w->sunset,sizeof(w->sunset),"16:43");
+    snprintf(w->observation_time,sizeof(w->observation_time),"2026-12-06T%02d:00",hour);
+    static const int codes[24]={2,2,3,3,61,61,63,61,3,2,1,0,0,0,1,2,2,3,3,3,2,1,1,0};
+    for(int i=0;i<SF_FORECAST_HOURS;i++) {
+        sf_weather_hour_t *h=&w->hours[i];
+        int hh=(hour+1+i)%24;
+        if(known) {   /* dated like a real forecast: from the next hour on */
+            time_t at=time(NULL)+(time_t)(i+1)*3600;
+            struct tm ht;
+            if(local_tm(at,&ht)) strftime(h->time,sizeof(h->time),"%Y-%m-%dT%H:00",&ht);
+        } else snprintf(h->time,sizeof(h->time),"2026-12-06T%02u:00",(unsigned)hh%24u);
+        h->temp_f=48.f+8.f*sinf((float)(hh-9)*0.2618f);
+        h->weather_code=codes[i]; h->is_day=hh>=7 && hh<17;
+        h->precip_chance=codes[i]>=61?70+i:codes[i]==3?20:0;
+        h->valid=true;
+        if(i<SF_WEATHER_HOURS) {
+            snprintf(w->hourly[i].time,sizeof(w->hourly[i].time),"%s",strchr(h->time,'T')?strchr(h->time,'T')+1:h->time);
+            w->hourly[i].temp_f=h->temp_f; w->hourly[i].weather_code=h->weather_code;
+            w->hourly[i].is_day=h->is_day; w->hourly[i].precip_chance=h->precip_chance; w->hourly[i].valid=true;
+        }
+    }
+    w->hour_count=SF_FORECAST_HOURS;
+    static const int dcodes[7]={2,63,0,3,61,71,1};
+    static const float his[7]={58,62,52,53,47,36,44}, los[7]={41,35,33,42,40,28,30};
+    for(int i=0;i<SF_FORECAST_DAYS;i++) {
+        sf_weather_day_t *d=&w->days[i];
+        if(known) {
+            time_t at=time(NULL)+(time_t)i*86400;
+            struct tm dt;
+            if(local_tm(at,&dt)) strftime(d->date,sizeof(d->date),"%Y-%m-%d",&dt);
+        } else snprintf(d->date,sizeof(d->date),"2026-12-%02d",6+i);
+        d->high_f=his[i]; d->low_f=los[i]; d->weather_code=dcodes[i];
+        d->precip_chance=dcodes[i]>=61?80:dcodes[i]==3?20:5;
+        d->precip_in=dcodes[i]>=61?0.42f:0.f; d->gust_mph=18.f+3.f*i; d->uv_max=2.f+0.3f*i;
+        snprintf(d->sunrise,sizeof(d->sunrise),"07:%02d",11+i/2); snprintf(d->sunset,sizeof(d->sunset),"16:43");
+        d->valid=true;
+    }
+    w->day_count=SF_FORECAST_DAYS;
+    sf_weather_update(w);
+    sample_weather_shown=true;
+    free(w);
+}
 static void end_test(void) {         /* back to the test menu */
     /* Over first: the restores below (refresh_today...) skip their work while it runs. */
     sf_test_action_t was=test_running;
@@ -630,7 +746,16 @@ static void end_test(void) {         /* back to the test menu */
     if(sample_banner) { sample_banner=false; sf_sighting_show(NULL); }
     if(was==SF_TEST_SPLASH) sf_splash_hide();
     if(was==SF_TEST_TODAY) refresh_today();
+    if(was==SF_TEST_ALLTIME || was==SF_TEST_MILESTONE) refresh_alltime(LIFE_WHY_NONE,0);
     if(was==SF_TEST_WX_ALERT) { wx_alerts_changed=true; sf_weather_close_alert(); }
+    if(was==SF_TEST_FORECAST) {
+        sf_weather_forecast_close();
+        if(sample_weather_shown) {
+            sample_weather_shown=false;
+            if(last_weather->valid) sf_weather_update(last_weather);
+            else sf_weather_clear();   /* no real weather yet: don't leave the sample up */
+        }
+    }
     clear_preview_birthdays();
     /* Real lists that arrived during a birthday test were set aside, and a real birthday
        "dismissed" during any test was only hidden: reload today's. */
@@ -653,6 +778,9 @@ static void test_action(sf_test_action_t a) {
         return;
     case SF_TEST_RESTART: sf_planned_restart(); return;
     case SF_TEST_UPDATE: sf_update_check_now(true); return;   /* progress shows under System */
+    case SF_TEST_BACKUP:   /* the button shows how it goes */
+        life_backup_requested=true; snprintf(life_backup_status,sizeof(life_backup_status),"Copying to the card..."); return;
+    case SF_TEST_LIFE_RESET: life_reset(); return;   /* confirmed on the menu; the button shows how it goes */
     case SF_TEST_OWNER_BIRTHDAY: birthdays_preview(true); break;
     case SF_TEST_FAMILY_BIRTHDAY: bday_preview_index=0; birthdays_preview_family(0); break;
     default: break;
@@ -664,19 +792,23 @@ static void test_action(sf_test_action_t a) {
     if(a==SF_TEST_ISS) show_sample_iss();
     if(a==SF_TEST_SPLASH) start_splash();
     if(a==SF_TEST_TODAY) show_sample_today();
+    if(a==SF_TEST_ALLTIME || a==SF_TEST_MILESTONE) show_sample_alltime(a==SF_TEST_MILESTONE);
     if(a==SF_TEST_WX_ALERT) wx_alerts_changed=true;
+    if(a==SF_TEST_FORECAST) { show_forecast_test(); forecast_test_opened=false; }
 }
 static uint32_t test_length_ms(sf_test_action_t a) {
     switch(a) {
     case SF_TEST_OWNER_BIRTHDAY: case SF_TEST_FAMILY_BIRTHDAY: return 30000;
     case SF_TEST_TRAFFIC: return 60000;
     case SF_TEST_NIGHT: return 90000;
-    case SF_TEST_TOUR: return 6*TOUR_STEP_MS;
+    case SF_TEST_TOUR: return 7*TOUR_STEP_MS;
     case SF_TEST_USB: return 10000;
     case SF_TEST_WIFI: return 15000;
     case SF_TEST_WX_ALERT: return 45000;
+    case SF_TEST_FORECAST: return 60000;
     case SF_TEST_SIGHTING: return 25000;
     case SF_TEST_TODAY: return 20000;
+    case SF_TEST_ALLTIME: case SF_TEST_MILESTONE: return 25000;
     case SF_TEST_OVERHEAD: return 12000;
     case SF_TEST_ISS: return 15000;
     case SF_TEST_SPLASH: return 7000;
@@ -794,7 +926,7 @@ static void log_resources(uint32_t t) {
     int cpu[2];
     cpu_sample(&s,40000000u,cpu);
     if(cpu[0]<0) return;
-    static const char *const names[SF_SCREEN_COUNT]={"radar","weather","photos","verse","birthday","today"};
+    static const char *const names[SF_SCREEN_COUNT]={"radar","weather","photos","verse","birthday","today","lifetime"};
     ESP_LOGI(TAG,"CPU %d%% / %d%%  RAM %u KB free (lowest %u, block %u)  PSRAM %u KB free (block %u)  chip %.0fC  [%s]",cpu[0],cpu[1],
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)/1024),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)/1024),
@@ -873,6 +1005,26 @@ static void system_stats(uint32_t t, sf_system_stats_t *s) {
     else snprintf(s->update,sizeof(s->update),"Checked nightly at %d AM",UPDATE_HOUR);
     snprintf(s->crash,sizeof(s->crash),"%s",crash_text);
     iss_summary(s->iss,sizeof(s->iss));
+    if(life) {
+        char n[16];
+        with_commas(life->sightings,n,sizeof(n));
+        if(life->no_room)   /* new aircraft turned away: say so here, where it can be seen */
+            snprintf(s->lifelog,sizeof(s->lifelog),"%s seen  \xE2\x80\xA2  %s: no new aircraft",n,
+                     life->aircraft>=SF_LIFE_MAX_AIRCRAFT?"Full":"Out of memory");
+        else snprintf(s->lifelog,sizeof(s->lifelog),"%s seen  \xE2\x80\xA2  %s",n,life_backup_status);
+    }
+    snprintf(s->backup,sizeof(s->backup),"%s",life_backup_status);
+    if(life) {
+        char seen[16],kinds[16];
+        with_commas(life->sightings,seen,sizeof(seen)); with_commas(sf_lifetime_different(life),kinds,sizeof(kinds));
+        snprintf(s->lifecount,sizeof(s->lifecount),"%s sighting%s of %s aircraft",seen,life->sightings==1?"":"s",kinds);
+    }
+    /* Once the reset is saved and the card copy dealt with, both in one line. */
+    bool reset_saved=life_reset_status[0] && !life_reset_unsaved && !life_reset_wanted;
+    if(reset_saved && !life_keeping && !life_keep_wanted && life_keep_result)
+        snprintf(s->lifereset,sizeof(s->lifereset),"%s",life_keep_result>0?"Reset  \xE2\x80\xA2  old card copy kept":
+                 "Reset  \xE2\x80\xA2  card copy not kept");
+    else snprintf(s->lifereset,sizeof(s->lifereset),"%s",life_reset_status);
 }
 
 /* Runs the menu / current test. True when the test decides which screen shows. */
@@ -907,9 +1059,10 @@ static bool test_tick(uint32_t t, sf_screen_t *forced) {
         sf_test_badge("TEST  \xE2\x80\xA2  tap a plane");
         *forced=SF_SCREEN_RADAR; return true;
     case SF_TEST_TOUR: {
-        sf_screen_t tour[6]; int n=0;
+        sf_screen_t tour[7]; int n=0;
         tour[n++]=SF_SCREEN_RADAR; tour[n++]=SF_SCREEN_WEATHER;
         if(today && today->planes) tour[n++]=SF_SCREEN_TODAY;
+        if(life && life->sightings) tour[n++]=SF_SCREEN_LIFETIME;
         if(verse_ready) tour[n++]=SF_SCREEN_VERSE;
         tour[n++]=SF_SCREEN_PHOTOS;
         if(birthdays.count) tour[n++]=SF_SCREEN_BIRTHDAY;
@@ -924,12 +1077,19 @@ static bool test_tick(uint32_t t, sf_screen_t *forced) {
     case SF_TEST_WX_ALERT:
         sf_test_badge("TEST  \xE2\x80\xA2  tap or swipe the alert");
         *forced=SF_SCREEN_WEATHER; return true;
+    case SF_TEST_FORECAST:   /* opens once the weather page is up; Done or a pull closes it */
+        sf_test_badge(sample_weather_shown?"TEST  \xE2\x80\xA2  sample forecast":"TEST  \xE2\x80\xA2  forecast");
+        if(active_screen==SF_SCREEN_WEATHER && !forecast_test_opened) { forecast_test_opened=true; sf_weather_forecast_open(); }
+        *forced=SF_SCREEN_WEATHER; return true;
     case SF_TEST_SIGHTING:   /* over another screen, as it would be */
         sf_test_badge("TEST  \xE2\x80\xA2  sighting alert");
         *forced=SF_SCREEN_WEATHER; return true;
     case SF_TEST_TODAY:
         sf_test_badge("TEST  \xE2\x80\xA2  sample day");
         *forced=SF_SCREEN_TODAY; return true;
+    case SF_TEST_ALLTIME: case SF_TEST_MILESTONE:   /* sample numbers: the real log is untouched */
+        sf_test_badge(test_running==SF_TEST_MILESTONE?"TEST  \xE2\x80\xA2  sample milestone":"TEST  \xE2\x80\xA2  sample log");
+        *forced=SF_SCREEN_LIFETIME; return true;
     case SF_TEST_RANGES: {
         int i=(int)(elapsed/RANGE_STEP_MS); if(i>2) i=2;
         range_test_miles=sf_radar_preset_miles[i];
@@ -957,6 +1117,7 @@ static bool test_tick(uint32_t t, sf_screen_t *forced) {
    setup or USB notice is up, or the backlight is off). It is hidden then, so the sweep,
    slideshow and redraws stop instead of rendering behind the overlay. */
 static bool covered_now;                  /* the shown screen is hidden under a notice */
+static void life_page_opened(void);
 static void display_screen(sf_screen_t screen, bool covered) {
     if(active_screen==screen && covered_now==covered)return;
     if(active_screen!=screen && screen==SF_SCREEN_BIRTHDAY) show_birthday(birthday_next++);   /* several birthdays take turns */
@@ -969,13 +1130,17 @@ static void display_screen(sf_screen_t screen, bool covered) {
     sf_weather_show(screen==SF_SCREEN_WEATHER);
     sf_photo_show(screen==SF_SCREEN_PHOTOS);
     sf_today_show(screen==SF_SCREEN_TODAY);
+    sf_alltime_show(screen==SF_SCREEN_LIFETIME);
+    if(screen==SF_SCREEN_LIFETIME) life_page_opened();
 }
 
 /* Rotation changes animate, each in its page's theme: the radar's last sweep wipes it away,
    a jet crosses into Today's sky, the verse opens like a book, photos turn in like a page,
-   birthdays open with confetti, the radar returns with a ping, the weather with a sunrise. A notice coming up (or going
-   away) switches at once. */
+   birthdays open with confetti, the radar returns with a ping, the weather with a sunrise, and
+   the all-time log is stamped in like a logbook. A notice coming up (or going away) switches
+   at once. */
 static sf_transition_t transition_for(sf_screen_t from, sf_screen_t to) {
+    if(to==SF_SCREEN_LIFETIME) return SF_TRANSITION_STAMP;  /* its own: the logbook stamp */
     if(from==SF_SCREEN_RADAR) return SF_TRANSITION_SWEEP;   /* the radar's last sweep */
     switch(to) {
     case SF_SCREEN_TODAY:    return SF_TRANSITION_FLYOVER;
@@ -1069,7 +1234,7 @@ static void save_utc_offset(int32_t offset) {
     nvs_close(h);
 }
 static bool local_offset(int32_t *offset) {
-    if(last_weather.valid&&last_weather.has_utc_offset) *offset=last_weather.utc_offset_s;
+    if(last_weather->valid&&last_weather->has_utc_offset) *offset=last_weather->utc_offset_s;
     else if(have_saved_offset) *offset=saved_utc_offset;
     else return false;
     return true;
@@ -1106,6 +1271,7 @@ static void quick_refresh(void) {
     snprintf(status,sizeof(status),"%s%s%s%s",clock_text,clock_text[0]?"  \xE2\x80\xA2  ":"",
              wifi_bars>=0?LV_SYMBOL_WIFI:"No Wi-Fi",rotation_paused?"  \xE2\x80\xA2  Paused":"");
     sf_quick_state_t q={.brightness=bright_pct,.paused=rotation_paused,.today_available=today&&today->planes&&cfg.today_seconds,
+                        .alltime_available=life&&life->sightings,
                         .usb_available=sf_sd_usb_host_connected()&&!sf_sd_usb_active(),
                         .transitions=!(cfg.ui_flags&SF_UI_NO_TRANSITIONS),
                         .satellite=(cfg.ui_flags&SF_UI_SATELLITE)!=0,
@@ -1137,6 +1303,7 @@ static void quick_action(sf_quick_action_t a) {
     case SF_QUICK_WEATHER: sf_schedule_jump(&ctrl.scheduler,SF_SCREEN_WEATHER,t); break;
     case SF_QUICK_PHOTOS:  sf_schedule_jump(&ctrl.scheduler,SF_SCREEN_PHOTOS,t); break;
     case SF_QUICK_TODAY:   if(today && today->planes && cfg.today_seconds) sf_schedule_jump(&ctrl.scheduler,SF_SCREEN_TODAY,t); break;
+    case SF_QUICK_ALLTIME: if(life && life->sightings) sf_schedule_jump(&ctrl.scheduler,SF_SCREEN_LIFETIME,t); break;
     case SF_QUICK_PAUSE:   rotation_paused=!rotation_paused; paused_since=t; break;
     case SF_QUICK_SETTINGS: open_settings(); break;
     case SF_QUICK_USB:      sf_sd_usb_share(true); break;   /* the USB notice appears once the computer has it */
@@ -1274,6 +1441,9 @@ static void update_clock_and_backlight(uint32_t t) {
     }
     skyframe_ui_set_clock(text);
     sf_weather_set_clock(text);
+    char hour[16]="";
+    if(known) strftime(hour,sizeof(hour),"%Y-%m-%dT%H",&lt);
+    sf_weather_set_now(hour);
     snprintf(clock_text,sizeof(clock_text),"%s",text);
     /* Radar Wi-Fi icon: bars from the signal strength, like a phone's. */
     wifi_ap_record_t ap;
@@ -1291,7 +1461,7 @@ static void update_clock_and_backlight(uint32_t t) {
                    (test_mode&&!test_is(SF_TEST_NIGHT));
     if(known && !attention) {
         int m=lt.tm_hour*60+lt.tm_min;
-        int rise=clock_minutes(last_weather.sunrise), set=clock_minutes(last_weather.sunset);
+        int rise=clock_minutes(last_weather->sunrise), set=clock_minutes(last_weather->sunset);
         if(rise>=0 && set>=0 && !in_window(m,rise,set)) level=BRIGHT_EVENING;
         int start=(int)cfg.night_start_hour*60, end=(int)cfg.night_end_hour*60;
         if(start!=end && in_window(m,start,end)) night=true;
@@ -1466,12 +1636,16 @@ static void today_photo_worker(void *arg) {
         else free(px);
     }
 }
-static void count_today(const sf_aircraft_result_t *r) {
+static void life_observe(const sf_plane_t *planes, size_t count, const struct tm *lt);
+/* Every aircraft within SF_COUNT_MILES (not the radar's radius, which can change). */
+static void count_today(const sf_plane_t *planes, size_t count) {
     struct tm lt;
-    if(!today || !local_time(&lt)) return;
+    if(!local_time(&lt)) return;   /* both tallies go by the local date */
+    life_observe(planes,count,&lt);
+    if(!today) return;
     int day=local_ymd(&lt);
     bool changed=false;
-    for(size_t i=0;i<r->count;i++) changed|=sf_today_add(today,&r->planes[i],day,lt.tm_hour);
+    for(size_t i=0;i<count;i++) changed|=sf_today_add(today,&planes[i],day,lt.tm_hour);
     if(changed) refresh_today();
 }
 static void pick_who(const sf_today_pick_t *p, char *out, size_t cap) {
@@ -1540,6 +1714,632 @@ static void show_sample_today(void) {
     memcpy(v.per_hour,hours,sizeof(hours));
     sf_today_set(&v);
     request_today_photo("B748");
+}
+
+/* ---- Lifetime log ----------------------------------------------------------------
+   Every aircraft ever seen, each once per local day, with all-time records; kept in flash
+   (skyframe_lifetime.h, lifetime_flash.c) so it survives updates and power cuts. New records
+   wait in RAM until 8 are waiting or LIFE_FLUSH_MS has passed, so a power cut costs at most
+   the last few seconds; a planned restart writes them first. When the journal is three
+   quarters full, a fresh snapshot is written at night (at once if nearly full), by a
+   short-lived task on CPU1: seconds of flash work that must not hold up the UI loop.
+
+   The page isn't in the rotation. It comes up once, after Today's sky, for a milestone
+   (sf_lifetime_milestone), a new most-seen aircraft (seen at least LIFE_TOP_MIN_DAYS days),
+   or the weekly recap (Sunday from LIFE_RECAP_HOUR); and on request (pull-down panel, or a
+   tap on Today's sky). What was shown is saved too, so it doesn't come again after a restart. */
+#define LIFE_PENDING_MAX 1024
+#define LIFE_FLUSH_MS 15000U
+#define LIFE_TASK_STACK_SPARE 768U   /* less stack left than this after a snapshot or copy: warn */
+#define LIFE_RECAP_HOUR 10
+#define LIFE_TOP_MIN_DAYS 10
+#define LIFE_RETRY_MS 600000U            /* a compaction that couldn't start: try again later */
+static sf_life_store_t life_store;
+static bool life_stored;                 /* the flash is there: records are kept */
+static sf_life_rec_t *life_pending;      /* PSRAM: applied, not yet written */
+static volatile unsigned life_pending_n; /* raised after a record is complete (the shutdown handler reads it) */
+static uint32_t life_pending_since;
+static SemaphoreHandle_t life_lock;      /* the store: UI loop, compaction task, shutdown handler */
+static bool life_changed;                /* the page needs redrawing */
+/* A compaction: started by the UI loop, written by its task, finished by the UI loop. */
+static struct {
+    uint8_t *img;
+    uint32_t len;
+    unsigned dropped;                    /* records waiting when it began: the snapshot has them */
+    volatile bool done;
+    bool ok;
+    uint32_t took_ms;
+    unsigned stack_left;   /* the compaction task's least free stack, bytes (0: not known) */
+    bool was_reset;        /* the snapshot of a log just reset */
+} life_job;
+/* Test mode > Reset all-time stats. */
+static bool life_reset_wanted;     /* asked for while a snapshot was being written: once it's done */
+static bool life_reset_unsaved;    /* reset in RAM; the empty log's snapshot isn't written yet */
+static char life_reset_status[48];
+static void life_reset_now(void);
+static void life_keep_card_copy(void);
+static int life_keep_result;      /* the old card copy, after a reset: 1 kept, -1 not, 0 none to keep */
+static volatile bool life_compacting;
+static uint32_t life_compact_failed_at;
+static uint32_t life_compact_wait=LIFE_RETRY_MS;   /* doubles after each failure, up to a day */
+static unsigned life_compact_failures;
+static void life_compact_failed(void) {
+    life_compact_failed_at=now_ms()?now_ms():1;
+    if(life_compact_failures++) life_compact_wait=life_compact_wait>=43200000U?86400000U:life_compact_wait*2;
+    ESP_LOGW(TAG,"Lifetime log: snapshot failed %u time(s); next try in %u min",life_compact_failures,
+             (unsigned)(life_compact_wait/60000));
+}
+
+static void *life_alloc(size_t n) { return heap_caps_malloc(n,MALLOC_CAP_SPIRAM); }
+static uint32_t life_journal_pct(void) {
+    uint32_t total=SF_LIFE_JOURNAL_SIZE/sizeof(sf_life_rec_t);
+    return life_stored?(total-sf_life_store_room(&life_store))*100u/total:0;
+}
+static void life_flush_locked(void) {
+    unsigned n=life_pending_n;
+    /* After a reset, new records wait for the empty log's snapshot: in the old journal they
+       would bring the old log back if the snapshot never came. */
+    if(!life_stored || !n || life_compacting || life_reset_unsaved) return;
+    /* On failure (journal full or a bad write) they stay waiting; tick_lifetime compacts. */
+    if(sf_life_store_append(&life_store,life_pending,n)) {
+        unsigned more=life_pending_n-n;   /* none from the UI loop while it is here, but be exact */
+        if(more) memmove(life_pending,life_pending+n,more*sizeof(*life_pending));
+        life_pending_n=more;
+    }
+}
+static void life_flush(void) {
+    if(!life_lock || xSemaphoreTake(life_lock,0)!=pdTRUE) return;
+    life_flush_locked();
+    xSemaphoreGive(life_lock);
+}
+/* esp_restart (an update, saved settings, the test menu): write what is waiting. */
+static void life_shutdown(void) {
+    if(life_lock && xSemaphoreTake(life_lock,pdMS_TO_TICKS(300))==pdTRUE) {
+        life_flush_locked();
+        xSemaphoreGive(life_lock);
+    }
+}
+static void life_compact_task(void *arg) {
+    (void)arg;
+    uint32_t t0=now_ms();
+    xSemaphoreTake(life_lock,portMAX_DELAY);
+    life_job.ok=sf_life_store_compact(&life_store,life_job.img,life_job.len);
+    xSemaphoreGive(life_lock);
+    life_job.took_ms=now_ms()-t0;
+    life_job.stack_left=(unsigned)uxTaskGetStackHighWaterMark(NULL);
+    life_job.done=true;
+    vTaskDelete(NULL);
+}
+static void life_compact(void) {
+    if(!life_stored || life_compacting) return;
+    uint32_t len=sf_lifetime_encoded_size(life);
+    uint8_t *img=heap_caps_malloc(len,MALLOC_CAP_SPIRAM);
+    if(!img || !(len=sf_lifetime_encode(life,img,len))) {
+        free(img);
+        ESP_LOGW(TAG,"Lifetime log: no memory for a snapshot (%u KB)",(unsigned)(sf_lifetime_encoded_size(life)/1024));
+        life_compact_failed();
+        return;
+    }
+    life_job.img=img; life_job.len=len; life_job.done=false;
+    life_job.dropped=life_pending_n;
+    life_job.was_reset=life_reset_unsaved;
+    life_compacting=true;
+    if(xTaskCreatePinnedToCore(life_compact_task,"lifetime",4096,NULL,1,NULL,1)!=pdPASS) {
+        life_compacting=false;
+        free(img); life_job.img=NULL;
+        life_compact_failed();
+        ESP_LOGW(TAG,"Lifetime log: couldn't start the snapshot task");
+    }
+}
+static void life_compact_finished(void) {
+    free(life_job.img); life_job.img=NULL;
+    if(life_job.ok) {   /* the snapshot has what was waiting when it began */
+        unsigned d=life_job.dropped, n=life_pending_n;
+        if(d>n) d=n;
+        memmove(life_pending,life_pending+d,(n-d)*sizeof(*life_pending));
+        life_pending_n=n-d;
+        life_compact_failed_at=0; life_compact_failures=0; life_compact_wait=LIFE_RETRY_MS;
+    } else life_compact_failed();
+    ESP_LOGI(TAG,"Lifetime log: %s snapshot (%u KB) in %.1f s, %u bytes of stack to spare",life_job.ok?"wrote a":"couldn't write the",
+             (unsigned)(life_job.len/1024),life_job.took_ms/1000.f,life_job.stack_left);
+    if(life_job.stack_left && life_job.stack_left<LIFE_TASK_STACK_SPARE)
+        ESP_LOGW(TAG,"Lifetime log: the snapshot task came within %u bytes of its stack's end",life_job.stack_left);
+    life_job.done=false;
+    life_compacting=false;
+    if(life_reset_unsaved && life_job.was_reset) {
+        if(life_job.ok) { life_reset_unsaved=false; snprintf(life_reset_status,sizeof(life_reset_status),"All-time stats reset"); }
+        else snprintf(life_reset_status,sizeof(life_reset_status),"Reset; saving it failed, trying again");
+    }
+    if(life_reset_wanted) life_reset_now();   /* asked for while that snapshot was being written */
+}
+
+/* Test mode > Reset all-time stats, once confirmed: the log emptied, then saved like any
+   snapshot. The old snapshot stays good until the empty one is complete, so a power cut
+   part way brings the old log back rather than half of one; until it is saved, the status
+   says so and tick_lifetime keeps trying. The microSD copy is left as it is until the next
+   daily copy. */
+static void life_reset_now(void) {
+    life_reset_wanted=false;
+    if(!life_lock || xSemaphoreTake(life_lock,pdMS_TO_TICKS(1000))!=pdTRUE) {
+        snprintf(life_reset_status,sizeof(life_reset_status),"Busy; try again");
+        return;
+    }
+    uint32_t was=life->sightings;
+    sf_lifetime_free(life);   /* empty, the table released */
+    life_pending_n=0;
+    xSemaphoreGive(life_lock);
+    life_changed=true;
+    ESP_LOGW(TAG,"Lifetime log: reset from test mode (%u sightings deleted)",(unsigned)was);
+    life_keep_result=0;
+    life_keep_card_copy();   /* the card's copy of the old log stays, under another name */
+    if(!life_stored) {
+        snprintf(life_reset_status,sizeof(life_reset_status),"Reset (the saved log isn't in use)");
+        return;
+    }
+    life_reset_unsaved=true;
+    life_compact_failed_at=0; life_compact_failures=0; life_compact_wait=LIFE_RETRY_MS;
+    snprintf(life_reset_status,sizeof(life_reset_status),"Erasing the saved log...");
+    life_compact();
+    if(!life_compacting) snprintf(life_reset_status,sizeof(life_reset_status),"Reset; saving it failed, trying again");
+}
+static void life_reset(void) {
+    if(!life) { snprintf(life_reset_status,sizeof(life_reset_status),"The all-time log isn't running"); return; }
+    if(life_compacting) {
+        life_reset_wanted=true;
+        snprintf(life_reset_status,sizeof(life_reset_status),"Waiting for a save to finish...");
+        return;
+    }
+    life_reset_now();
+}
+
+static void life_init(void) {
+    life=heap_caps_calloc(1,sizeof(*life),MALLOC_CAP_SPIRAM);
+    life_pending=heap_caps_malloc(LIFE_PENDING_MAX*sizeof(*life_pending),MALLOC_CAP_SPIRAM);
+    life_lock=xSemaphoreCreateMutex();
+    if(!life || !life_pending || !life_lock) {
+        ESP_LOGE(TAG,"Lifetime log: not enough memory");
+        free(life); free(life_pending); life=NULL; life_pending=NULL;
+        return;
+    }
+    sf_lifetime_init(life,life_alloc,free);
+    sf_life_flash_t f;
+    if(lifetime_flash_get(&f)) {
+        uint32_t t0=now_ms();
+        sf_life_open_info_t info;
+        life_stored=sf_life_store_open(&life_store,&f,life,&info);
+        if(life_stored && life_store.read_only) {
+            /* Saved, but not loadable now (no memory, a read failed, a newer firmware's format):
+               left untouched for the next start. */
+            life_stored=false;
+            ESP_LOGE(TAG,"Lifetime log: the saved log couldn't be loaded; it is kept as it is, counting in RAM until restart");
+        }
+        else if(!life_stored) ESP_LOGE(TAG,"Lifetime log: the flash couldn't be read; counting in RAM only");
+        else ESP_LOGI(TAG,"Lifetime log: %u planes seen, %u different (%s + %u records, %u skipped), journal %u%% full, %u ms",
+                      (unsigned)life->sightings,(unsigned)sf_lifetime_different(life),info.from_snapshot?"snapshot":"no snapshot",
+                      (unsigned)info.replayed,(unsigned)info.skipped,(unsigned)life_journal_pct(),(unsigned)(now_ms()-t0));
+    }
+    esp_register_shutdown_handler(life_shutdown);
+}
+
+/* Today's date from the weather service (its local date at the location), 0 if no recent
+   report: a second opinion on the clock. */
+static uint16_t weather_day(void) {
+    int y,m,d;
+    if(!have_weather_at || !last_weather->valid || now_ms()-weather_at>3U*3600U*1000U) return 0;
+    if(sscanf(last_weather->observation_time,"%4d-%2d-%2d",&y,&m,&d)!=3) return 0;
+    return sf_life_day(y,m,d);
+}
+static void life_observe(const sf_plane_t *planes, size_t count, const struct tm *lt) {
+    if(!life || !life_pending) return;
+    uint16_t day=sf_life_day(lt->tm_year+1900,lt->tm_mon+1,lt->tm_mday);
+    /* A clock that jumped days ahead would stop the counting until that date. */
+    static sf_life_jump_t jump;
+    static uint16_t refused;
+    if(!sf_lifetime_day_ok(life,day,weather_day(),&jump)) {
+        if(refused!=day) { refused=day; ESP_LOGW(TAG,"Lifetime log: the clock says day %u, the log is at %u; waiting to be sure",(unsigned)day,(unsigned)life->today); }
+        return;
+    }
+    static bool full_warned;
+    if(life->no_room && !full_warned) {
+        full_warned=true;
+        ESP_LOGW(TAG,"Lifetime log: %s; new aircraft aren't added (the ones in it still count)",
+                 life->aircraft>=SF_LIFE_MAX_AIRCRAFT?"full":"no memory to grow");
+    }
+    static bool warned;
+    for(size_t i=0;i<count;i++) {
+        sf_life_rec_t spare[SF_LIFE_MAX_RECS];
+        /* Kept only with somewhere to keep them; counted in RAM either way. */
+        bool room=life_stored && life_pending_n+SF_LIFE_MAX_RECS<=LIFE_PENDING_MAX;
+        if(life_stored && !room && !warned) { warned=true; ESP_LOGW(TAG,"Lifetime log: too many records waiting; some won't be kept"); }
+        unsigned ev, n=sf_lifetime_observe(life,&planes[i],day,room?life_pending+life_pending_n:spare,&ev);
+        if(!n) continue;
+        life_changed=true;
+        if(room) {
+            if(!life_pending_n) life_pending_since=now_ms();
+            life_pending_n+=n;
+        }
+        if(ev&SF_LIFE_EV_RECORD) ESP_LOGD(TAG,"Lifetime log: new all-time record");
+    }
+}
+static void life_keep(const sf_life_rec_t *rec) {   /* one record made outside life_observe */
+    if(!life_stored || life_pending_n>=LIFE_PENDING_MAX) return;
+    life_pending[life_pending_n]=*rec;
+    if(!life_pending_n) life_pending_since=now_ms();
+    life_pending_n++;
+}
+
+/* What would bring the page up now, if anything. */
+static life_why_t life_reason(uint32_t *milestone) {
+    *milestone=0;
+    struct tm lt;
+    if(!life || !life->sightings || !local_time(&lt)) return LIFE_WHY_NONE;
+    uint16_t day=sf_life_day(lt.tm_year+1900,lt.tm_mon+1,lt.tm_mday);
+    uint32_t m=sf_lifetime_milestone(life->sightings);
+    if(m && m>life->milestone_shown) { *milestone=m; return LIFE_WHY_MILESTONE; }
+    sf_life_regular_t top;
+    if(sf_lifetime_top(life,&top,1) && top.days>=LIFE_TOP_MIN_DAYS && top.key!=life->top_shown) return LIFE_WHY_TOP;
+    if(sf_life_weekday(day)==0 && lt.tm_hour>=LIFE_RECAP_HOUR && life->recap_day!=day &&
+       life->first_day && life->first_day<day) return LIFE_WHY_RECAP;
+    return LIFE_WHY_NONE;
+}
+static void open_alltime(void) {   /* a tap on Today's sky */
+    if(life && life->sightings) sf_schedule_jump(&ctrl.scheduler,SF_SCREEN_LIFETIME,now_ms());
+}
+/* The page has just come up: show why, and remember that it did. */
+static void life_page_opened(void) {
+    if(!life || test_mode) return;   /* a test shows sample numbers */
+    uint32_t m;
+    life_why_t why=life_reason(&m);
+    refresh_alltime(why,m);
+    if(why==LIFE_WHY_NONE) return;
+    struct tm lt;
+    uint16_t day=local_time(&lt)?sf_life_day(lt.tm_year+1900,lt.tm_mon+1,lt.tm_mday):0;
+    sf_life_regular_t top;
+    bool has_top=sf_lifetime_top(life,&top,1) && top.days>=LIFE_TOP_MIN_DAYS;
+    /* Whatever was due is now seen: a milestone, the #1, this week's recap. */
+    uint32_t shown_m=sf_lifetime_milestone(life->sightings);
+    if(shown_m<life->milestone_shown) shown_m=life->milestone_shown;
+    uint16_t recap=(why==LIFE_WHY_RECAP || (day && sf_life_weekday(day)==0 && lt.tm_hour>=LIFE_RECAP_HOUR))?day:life->recap_day;
+    sf_life_rec_t rec=sf_lifetime_mark_shown(life,shown_m,recap,has_top?top.key:life->top_shown);
+    life_keep(&rec);
+    static const char *const words[]={"","milestone","new #1","weekly recap"};
+    ESP_LOGI(TAG,"Lifetime log shown: %s",words[why]);
+}
+
+/* ---- The log's readable copy on the microSD card -----------------------------------
+   Once a day (from LIFE_BACKUP_HOUR, or soon after starting if that has passed), three CSV
+   files a spreadsheet can open go to /alltime on the card: summary.csv, types.csv and
+   aircraft.csv (sf_lifetime_csv_*). It is a copy for people to read: the log itself stays in
+   flash. The UI loop freezes what the files need (the small files as text, the aircraft as
+   a list); a short-lived task on CPU1 sorts the list and writes, each file to a .tmp first,
+   so a half-written copy never replaces a good one. If the card is missing or on a computer,
+   it tries again every LIFE_RETRY_MS. Test mode > Copy log to card does it at once. */
+#define LIFE_BACKUP_HOUR 4                /* after the night's update check */
+#define LIFE_BACKUP_DIR SF_SD_ROOT "/alltime"
+#define LIFE_BACKUP_SMALL 40960u          /* summary.csv + types.csv: 512 types fit */
+static struct {
+    char *text;                           /* summary.csv then types.csv */
+    uint32_t summary_len, types_len;
+    sf_lifetime_t *copy;                  /* names of the most seen (the table isn't copied) */
+    sf_life_entry_t *entries;
+    uint32_t count;
+    volatile bool done;
+    bool ok;
+    const char *error;
+    uint32_t took_ms, bytes;
+    unsigned stack_left;   /* the copy task's least free stack, bytes (0: not known) */
+} life_backup;
+static volatile bool life_backing_up;
+static uint16_t life_backup_day;          /* the day of the last good copy (0: none since start) */
+static uint32_t life_backup_failed_at;
+static char life_backup_status[48]="Not copied yet";
+
+typedef struct { char *buf; uint32_t len, cap; } life_text_t;
+static bool life_text_write(void *ctx, const char *text, size_t n) {
+    life_text_t *t=ctx;
+    if(t->len+n>t->cap) return false;
+    memcpy(t->buf+t->len,text,n); t->len+=(uint32_t)n;
+    return true;
+}
+static bool life_card_write(void *ctx, const char *text, size_t n) {
+    return fwrite(text,1,n,(FILE*)ctx)==n;
+}
+/* One file: written as name.tmp, then put in place of the old one. */
+static bool life_backup_file(const char *name, int which) {
+    char tmp[72], path[64];
+    snprintf(path,sizeof(path),LIFE_BACKUP_DIR "/%s",name);
+    snprintf(tmp,sizeof(tmp),"%s.tmp",path);
+    FILE *f=fopen(tmp,"wb");
+    if(!f) return false;
+    bool ok;
+    if(which==0) ok=life_card_write(f,life_backup.text,life_backup.summary_len);
+    else if(which==1) ok=life_card_write(f,life_backup.text+life_backup.summary_len,life_backup.types_len);
+    else {
+        ok=sf_lifetime_csv_aircraft_header(life_card_write,f);
+        for(uint32_t i=0;ok && i<life_backup.count;i+=2000) {
+            uint32_t to=i+2000<life_backup.count?i+2000:life_backup.count;
+            ok=sf_lifetime_csv_aircraft_rows(life_backup.copy,life_backup.entries,i,to,life_card_write,f);
+            /* A computer is taking the card (it waits for us): stop now, well inside its wait. */
+            if(!sf_sd_is_ready()) { ok=false; life_backup.error="The card went to a computer"; }
+            vTaskDelay(1);   /* let the other CPU1 tasks in */
+        }
+    }
+    long size=ok?ftell(f):0;
+    if(fclose(f)!=0) ok=false;
+    if(ok) {   /* FAT can't rename over a file: the old one steps aside as .bak until the new is in */
+        char bak[72];
+        snprintf(bak,sizeof(bak),"%s.bak",path);
+        remove(bak);
+        bool had=rename(path,bak)==0;
+        ok=rename(tmp,path)==0;
+        if(ok) remove(bak);
+        else if(had) rename(bak,path);
+    }
+    if(!ok) remove(tmp);
+    else life_backup.bytes+=(uint32_t)(size>0?size:0);
+    return ok;
+}
+/* After a reset: the card's copy of the old log (alltime/) is renamed
+   alltime-before-reset-YYYY-MM-DD (-2, -3... if that is taken), so the next daily copy
+   starts a new folder instead of writing over it. The daily copy waits for it. */
+static struct { char base[128], kept[144]; volatile bool done; bool had, ok; } life_cardkeep;
+static volatile bool life_keeping;
+static bool life_keep_wanted;       /* asked for while a copy was being written */
+static void life_keep_task(void *arg) {
+    (void)arg;
+    struct stat st;
+    life_cardkeep.had=true; life_cardkeep.ok=false;
+    if(sf_sd_begin()) {
+        life_cardkeep.had=stat(LIFE_BACKUP_DIR,&st)==0;
+        for(int i=1;life_cardkeep.had && i<=9;i++) {
+            char path[144];
+            if(i==1) snprintf(path,sizeof(path),"%s",life_cardkeep.base);
+            else snprintf(path,sizeof(path),"%s-%d",life_cardkeep.base,i);
+            if(stat(path,&st)==0) continue;   /* an earlier reset's */
+            life_cardkeep.ok=rename(LIFE_BACKUP_DIR,path)==0;
+            if(life_cardkeep.ok) snprintf(life_cardkeep.kept,sizeof(life_cardkeep.kept),"%s",path);
+            break;
+        }
+        sf_sd_end();
+    }
+    life_cardkeep.done=true;
+    vTaskDelete(NULL);
+}
+static void life_keep_card_copy(void) {
+    if(!sf_sd_present()) { life_keep_wanted=false; return; }   /* no card: nothing to keep */
+    if(life_backing_up || life_keeping) { life_keep_wanted=true; return; }
+    life_keep_wanted=false;
+    struct tm lt;
+    char date[16]="";
+    if(local_time(&lt)) strftime(date,sizeof(date),"-%Y-%m-%d",&lt);
+    snprintf(life_cardkeep.base,sizeof(life_cardkeep.base),LIFE_BACKUP_DIR "-before-reset%s",date);
+    life_cardkeep.done=false;
+    life_keeping=true;
+    if(xTaskCreatePinnedToCore(life_keep_task,"lifekeep",3072,NULL,1,NULL,1)!=pdPASS) {
+        life_keeping=false; life_keep_result=-1;
+        ESP_LOGW(TAG,"Lifetime log: couldn't start keeping the old card copy");
+    }
+}
+static void life_keep_tick(void) {
+    if(life_cardkeep.done) {
+        life_cardkeep.done=false; life_keeping=false;
+        life_keep_result=life_cardkeep.ok?1:life_cardkeep.had?-1:0;
+        if(life_cardkeep.ok) ESP_LOGI(TAG,"Lifetime log: the old card copy is now %s",life_cardkeep.kept);
+        else if(life_cardkeep.had) ESP_LOGW(TAG,"Lifetime log: couldn't keep the old card copy");
+    }
+    if(life_keep_wanted && !life_backing_up) life_keep_card_copy();
+}
+static void life_backup_task(void *arg) {
+    (void)arg;
+    uint32_t t0=now_ms();
+    sf_lifetime_sort_entries(life_backup.entries,life_backup.count);
+    life_backup.ok=false; life_backup.error="Couldn't write to the card";   /* unless a reason is found */
+    if(!sf_sd_begin()) life_backup.error="The card is busy";
+    else {
+        if(mkdir(LIFE_BACKUP_DIR,0775)==0 || errno==EEXIST)
+            life_backup.ok=life_backup_file("summary.csv",0) && sf_sd_is_ready() && life_backup_file("types.csv",1) &&
+                           sf_sd_is_ready() && life_backup_file("aircraft.csv",2);
+        sf_sd_end();
+    }
+    life_backup.took_ms=now_ms()-t0;
+    life_backup.stack_left=(unsigned)uxTaskGetStackHighWaterMark(NULL);   /* the deepest it went (bytes) */
+    life_backup.done=true;
+    vTaskDelete(NULL);
+}
+static void life_backup_free(void) {
+    free(life_backup.text); free(life_backup.copy); free(life_backup.entries);
+    life_backup.text=NULL; life_backup.copy=NULL; life_backup.entries=NULL;
+}
+static void life_backup_failed(const char *why) {
+    snprintf(life_backup_status,sizeof(life_backup_status),"%s",why);
+    life_backup_failed_at=now_ms()?now_ms():1;
+}
+/* Freeze the log and start the task. */
+static void life_backup_start(uint16_t today) {
+    if(!life || life_backing_up) return;
+    if(life_compacting) { life_backup_failed("Saving the log first; trying again later"); return; }
+    if(life_keeping || life_keep_wanted) { life_backup_failed("Keeping the old copy first; trying again later"); return; }
+    if(!sf_sd_present()) { life_backup_failed("No microSD card"); return; }
+    if(!sf_sd_is_ready()) { life_backup_failed("The card is on a computer"); return; }
+    life_backup.bytes=0; life_backup.done=false;
+    life_backup.text=heap_caps_malloc(LIFE_BACKUP_SMALL,MALLOC_CAP_SPIRAM);
+    life_backup.copy=heap_caps_malloc(sizeof(*life),MALLOC_CAP_SPIRAM);
+    life_backup.entries=heap_caps_malloc((life->aircraft?life->aircraft:1)*sizeof(sf_life_entry_t),MALLOC_CAP_SPIRAM);
+    life_text_t t={life_backup.text,0,LIFE_BACKUP_SMALL};
+    bool ok=life_backup.text && life_backup.copy && life_backup.entries &&
+            sf_lifetime_csv_summary(life,today,life_text_write,&t);
+    life_backup.summary_len=t.len;
+    ok=ok && sf_lifetime_csv_types(life,life_text_write,&t);
+    life_backup.types_len=t.len-life_backup.summary_len;
+    if(!ok) { life_backup_free(); life_backup_failed("Not enough memory to copy"); return; }
+    *life_backup.copy=*life;
+    life_backup.copy->table=NULL; life_backup.copy->cap=0; life_backup.copy->alloc=NULL; life_backup.copy->release=NULL;
+    life_backup.count=sf_lifetime_entries(life,life_backup.entries,life->aircraft);
+    life_backing_up=true;
+    snprintf(life_backup_status,sizeof(life_backup_status),"Copying to the card...");
+    if(xTaskCreatePinnedToCore(life_backup_task,"lifecopy",4096,NULL,1,NULL,1)!=pdPASS) {
+        life_backing_up=false;
+        life_backup_free();
+        life_backup_failed("Couldn't start copying");
+    }
+}
+static void life_backup_finished(uint16_t today) {
+    life_backup.done=false;
+    life_backup_free();
+    life_backing_up=false;
+    if(life_backup.ok) {
+        life_backup_day=today; life_backup_failed_at=0;
+        struct tm lt;
+        if(local_time(&lt))
+            snprintf(life_backup_status,sizeof(life_backup_status),"Copied at %d:%02d %s (%u KB)",
+                     lt.tm_hour%12?lt.tm_hour%12:12,lt.tm_min,lt.tm_hour<12?"AM":"PM",(unsigned)((life_backup.bytes+1023)/1024));
+        else snprintf(life_backup_status,sizeof(life_backup_status),"Copied (%u KB)",(unsigned)((life_backup.bytes+1023)/1024));
+    } else life_backup_failed(life_backup.error);
+    ESP_LOGI(TAG,"Lifetime log: %s: %u aircraft, %u KB in %.1f s, %u bytes of stack to spare",
+             life_backup.ok?"copied to the card":life_backup.error,
+             (unsigned)life_backup.count,(unsigned)(life_backup.bytes/1024),life_backup.took_ms/1000.f,life_backup.stack_left);
+    if(life_backup.stack_left && life_backup.stack_left<LIFE_TASK_STACK_SPARE)
+        ESP_LOGW(TAG,"Lifetime log: the copy task came within %u bytes of its stack's end",life_backup.stack_left);
+}
+/* Once a second from tick_lifetime. */
+static void life_backup_tick(uint32_t t) {
+    struct tm lt;
+    if(!local_time(&lt)) return;
+    bool now=life_backup_requested;
+    life_backup_requested=false;
+    uint16_t day=sf_life_day(lt.tm_year+1900,lt.tm_mon+1,lt.tm_mday);
+    if(life_backup.done) life_backup_finished(day);
+    if(now) { life_backup_start(day); return; }   /* from test mode */
+    if(!life->sightings || life_backup_day==day || lt.tm_hour<LIFE_BACKUP_HOUR || t<300000u) return;
+    if(life_backup_failed_at && (uint32_t)(t-life_backup_failed_at)<LIFE_RETRY_MS) return;
+    if(!sf_sd_present()) return;   /* no card: nothing to retry */
+    life_backup_start(day);
+}
+
+static void tick_lifetime(uint32_t t) {
+    static uint32_t last;
+    if(!life || (last && (uint32_t)(t-last)<1000)) return;
+    last=t?t:1;
+    if(life_job.done) life_compact_finished();
+    if(life_pending_n && (life_pending_n>=8 || (uint32_t)(t-life_pending_since)>=LIFE_FLUSH_MS)) life_flush();
+    life_keep_tick();
+    life_backup_tick(t);
+    if(life_stored && !life_compacting && !life_backing_up &&
+       (!life_compact_failed_at || (uint32_t)(t-life_compact_failed_at)>=life_compact_wait)) {
+        struct tm lt;
+        bool night=local_time(&lt) && lt.tm_hour>=1 && lt.tm_hour<5;
+        uint32_t pct=life_journal_pct();
+        if(life_store.needs_compact || life_reset_unsaved || pct>=95 || (night && pct>=75)) life_compact();
+    }
+    /* Due: once, after Today's sky. Not while a test or the settings are up. */
+    uint32_t m;
+    if(!test_mode && !ctrl.scheduler.lifetime_due && ctrl.scheduler.screen!=SF_SCREEN_LIFETIME &&
+       life_reason(&m)!=LIFE_WHY_NONE)
+        sf_schedule_lifetime_due(&ctrl.scheduler);
+    /* While it is up, keep it current (every 10 s at most). */
+    bool up=active_screen==SF_SCREEN_LIFETIME && !covered_now;
+    static uint32_t drawn;
+    if(up && !test_mode && life_changed && (uint32_t)(t-drawn)>=10000) {
+        life_changed=false; drawn=t;
+        refresh_alltime(LIFE_WHY_NONE,0);
+    }
+}
+
+/* "12,408" */
+static void with_commas(uint32_t v, char *out, size_t cap) {
+    if(v>=1000000) snprintf(out,cap,"%u,%03u,%03u",(unsigned)(v/1000000),(unsigned)(v/1000%1000),(unsigned)(v%1000));
+    else if(v>=1000) snprintf(out,cap,"%u,%03u",(unsigned)(v/1000),(unsigned)(v%1000));
+    else snprintf(out,cap,"%u",(unsigned)v);
+}
+static const char *const month_name[]={"January","February","March","April","May","June","July",
+                                        "August","September","October","November","December"};
+static void day_text(uint16_t day, bool short_month, char *out, size_t cap) {
+    int y,m,d;
+    sf_life_date(day,&y,&m,&d);
+    if(short_month) snprintf(out,cap,"%.3s %d, %d",month_name[(m-1)%12],d,y);
+    else snprintf(out,cap,"%s %d, %d",month_name[(m-1)%12],d,y);
+}
+static void life_pick_who(const sf_life_pick_t *p, char *out, size_t cap) {
+    snprintf(out,cap,"%s%s%s",p->who,p->type[0]?"  ":"",p->type);
+}
+static void refresh_alltime(life_why_t why, uint32_t milestone) {
+    if(!life || test_running==SF_TEST_ALLTIME || test_running==SF_TEST_MILESTONE) return;
+    static const char *const heads[]={"ALL-TIME LOG","MILESTONE","NEW #1","WEEKLY RECAP"};
+    struct tm lt;
+    uint16_t today_day=local_time(&lt)?sf_life_day(lt.tm_year+1900,lt.tm_mon+1,lt.tm_mday):0;
+    char since[64]="Starting today", count[16], words[48];
+    if(life->first_day) {
+        char d[24];
+        day_text(life->first_day,false,d,sizeof(d));
+        unsigned days=today_day>=life->first_day?(unsigned)(today_day-life->first_day+1):1;
+        snprintf(since,sizeof(since),"Since %s  \xE2\x80\xA2  %u day%s",d,days,days==1?"":"s");
+    }
+    with_commas(life->sightings,count,sizeof(count));
+    char diff[16];
+    with_commas(sf_lifetime_different(life),diff,sizeof(diff));
+    if(why==LIFE_WHY_MILESTONE && milestone) {
+        char m[16];
+        with_commas(milestone,m,sizeof(m));
+        snprintf(words,sizeof(words),"planes seen\npassed %s!",m);
+    } else snprintf(words,sizeof(words),"%s seen\n%s different",life->sightings==1?"plane":"planes",diff);
+
+    sf_life_regular_t top[SF_ALLTIME_TOP];
+    unsigned n=sf_lifetime_top(life,top,SF_ALLTIME_TOP);
+    char days[SF_ALLTIME_TOP][16];
+    sf_alltime_view_t v={.headline=heads[why],.celebrate=why==LIFE_WHY_MILESTONE||why==LIFE_WHY_TOP,
+                         .since=since,.count=count,.count_words=words,.top_count=n};
+    for(unsigned i=0;i<n;i++) {
+        snprintf(days[i],sizeof(days[i]),"%u day%s",(unsigned)top[i].days,top[i].days==1?"":"s");
+        v.top_label[i]=top[i].label; v.top_type[i]=top[i].type; v.top_days[i]=days[i];
+    }
+    char hi[16]="",hi_who[24]="",cl[16]="",cl_who[24]="",fa[16]="",fa_who[24]="";
+    if(life->highest.who[0]) { altitude_text((int)life->highest.value,hi,sizeof(hi)); life_pick_who(&life->highest,hi_who,sizeof(hi_who)); }
+    if(life->closest.who[0]) { snprintf(cl,sizeof(cl),"%.1f mi",life->closest.value); life_pick_who(&life->closest,cl_who,sizeof(cl_who)); }
+    if(life->fastest.who[0]) { snprintf(fa,sizeof(fa),"%.0f mph",life->fastest.value*1.15078f); life_pick_who(&life->fastest,fa_who,sizeof(fa_who)); }
+    v.highest=hi; v.highest_who=hi_who; v.closest=cl; v.closest_who=cl_who; v.fastest=fa; v.fastest_who=fa_who;
+    char busiest[80]="",common[96]="",rarest[96]="",special[72]="";
+    if(life->busiest_count) {
+        char d[24], c[16];
+        day_text(life->busiest_day,true,d,sizeof(d));
+        with_commas(life->busiest_count,c,sizeof(c));
+        snprintf(busiest,sizeof(busiest),"Busiest day  %s  \xE2\x80\xA2  %s planes",d,c);
+    }
+    const sf_life_type_t *ct=sf_lifetime_common_type(life);
+    if(ct) {
+        char name[40], c[16];
+        nice_type(ct->desc,ct->code,name,sizeof(name));
+        with_commas(ct->count,c,sizeof(c));
+        snprintf(common,sizeof(common),"Most common  %s  \xE2\x80\xA2  %s",name,c);
+    }
+    if(life->rarest.who[0] && life->rarest.type[0] && life->rarest.value>=1.f) {   /* only once something unusual came by */
+        const sf_life_type_t *rt=sf_lifetime_type(life,life->rarest.type);
+        char name[40];
+        nice_type(rt?rt->desc:"",life->rarest.type,name,sizeof(name));
+        snprintf(rarest,sizeof(rarest),"Rarest  %s  \xE2\x80\xA2  %s",name,life->rarest.who);
+    }
+    int k=0;
+    #define PART(cnt,one,many) if((cnt) && k<(int)sizeof(special)) \
+        k+=snprintf(special+k,sizeof(special)-k,"%s%u %s",k?"  \xE2\x80\xA2  ":"",(unsigned)(cnt),(cnt)==1?one:many)
+    PART(life->vip,"VIP","VIP");
+    PART(life->military,"military","military");
+    PART(life->emergency,"emergency","emergencies");
+    #undef PART
+    v.busiest=busiest; v.common=common; v.rarest=rarest; v.special=special;
+    sf_alltime_set(&v);
+}
+static void show_sample_alltime(bool milestone) {
+    sf_alltime_view_t v={.headline=milestone?"MILESTONE":"ALL-TIME LOG",.celebrate=milestone,
+        .since="Since March 4, 2026  \xE2\x80\xA2  276 days",.count=milestone?"10,023":"12,408",
+        .count_words=milestone?"planes seen\npassed 10,000!":"planes seen\n6,912 different",.top_count=5,
+        .top_label={"N512SP","N8710M","N733PH","N2081Q","N471WN"},.top_type={"C172","B38M","PA28","C172","B737"},
+        .top_days={"143 days","121 days","96 days","88 days","71 days"},
+        .highest="47,000 ft",.highest_who="N650GD  GLF6",.closest="0.2 mi",.closest_who="N512SP  C172",
+        .fastest="691 mph",.fastest_who="UAL924  B789",
+        .busiest="Busiest day  Jul 3, 2026  \xE2\x80\xA2  412 planes",
+        .common="Most common  Boeing 737-800  \xE2\x80\xA2  2,311",
+        .rarest="Rarest  Boeing VC-25A  \xE2\x80\xA2  92-9000",
+        .special="3 VIP  \xE2\x80\xA2  41 military  \xE2\x80\xA2  2 emergencies"};
+    sf_alltime_set(&v);
 }
 
 /* ---- Sighting alerts -------------------------------------------------------------
@@ -1814,6 +2614,8 @@ void app_main(void) {
     wx_alerts=heap_caps_calloc(1,sizeof(*wx_alerts),MALLOC_CAP_SPIRAM);
     wx_work=heap_caps_calloc(1,sizeof(*wx_work),MALLOC_CAP_SPIRAM);
     today=heap_caps_calloc(1,sizeof(*today),MALLOC_CAP_SPIRAM);
+    life_init();
+    sf_screens_set_alltime_cb(open_alltime);
     float airport_dist=0,airport_dir=0;
     sf_geo(cfg.latitude,cfg.longitude,SF_BWI_LATITUDE,SF_BWI_LONGITUDE,&airport_dist,&airport_dir);
     skyframe_ui_set_airport(airport_dist,airport_dir,true);
@@ -1853,7 +2655,7 @@ void app_main(void) {
         esp_task_wdt_reset();
         if(msg && mailbox) {
             for(int i=0;i<4&&xQueueReceive(mailbox,msg,0)==pdTRUE;i++) {
-                if(msg->type==MSG_TRAFFIC)apply_aircraft(&msg->data.aircraft);
+                if(msg->type==MSG_TRAFFIC) { apply_aircraft(msg); free(msg->tally); msg->tally=NULL; }
                 else if(msg->type==MSG_WEATHER)show_weather(&msg->data.weather);
                 else if(msg->type==MSG_INFO)skyframe_ui_update_info(&msg->data.info);
                 else if(msg->type==MSG_WX_ALERTS)take_wx_alerts(&msg->data.alerts);
@@ -1894,6 +2696,12 @@ void app_main(void) {
             else if((uint32_t)(t-wx_open_since)>=DETAILS_TIMEOUT_MS) sf_weather_close_alert();
             ctrl.scheduler.phase_start_ms=t;
         } else wx_open_timing=false;
+        /* The forecast page is open: the rotation waits, until nobody has touched the screen
+           for the details timeout. */
+        if(sf_weather_forecast_is_open()) {
+            if(lv_disp_get_inactive_time(NULL)>=DETAILS_TIMEOUT_MS) sf_weather_forecast_close();
+            else if(ctrl.scheduler.screen==SF_SCREEN_WEATHER) ctrl.scheduler.phase_start_ms=t;
+        }
         /* Paused from the pull-down panel (up to an hour), or the panel is open: stay on this screen. */
         if(rotation_paused && (uint32_t)(t-paused_since)>=PAUSE_MS) { rotation_paused=false; quick_refresh(); }
         if(rotation_paused || sf_quick_is_open()) sf_schedule_hold(&ctrl.scheduler,t);
@@ -1922,6 +2730,7 @@ void app_main(void) {
         tick_updates(t);
         tick_wx_alerts(t);
         tick_today(t);
+        tick_lifetime(t);
         if(!test_is(SF_TEST_RANGES)) range_test_miles=0;
         tick_radar_range();
         {   /* satellite radar: the switch, or its test */

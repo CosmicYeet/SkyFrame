@@ -50,6 +50,10 @@ device is far slower than a PC.
   that an old record still decodes.
 - The flash layout (`partitions.csv`) is fixed: changing it can only be installed over USB, and
   `nvs` must stay at 0x9000 (settings live there).
+- The lifetime log (all-time stats) lives in the flash the partition table doesn't use,
+  0xC60000-0xFFFFFF, registered at startup (`main/lifetime_flash.c`): updates never touch it.
+  Any future layout must leave that range alone, or the log is lost. Its format and power-cut
+  safety are in `skyframe_lifetime.h`; the simulator keeps it in `sim/out/lifetime_flash.bin`.
 
 ## Releases (over-the-air updates)
 

@@ -49,11 +49,46 @@ int main(void){
                  "{\"hex\":\"a2\",\"lat\":39.1,\"lon\":-76.6,\"alt_baro\":-75,\"gs\":140}]}";
  assert(sf_parse_adsb(low,strlen(low),39.1,-76.6,10,&r)&&r.count==2);
  assert(r.planes[0].on_ground!=r.planes[1].on_ground);
- /* Escaped JSON strings are decoded; non-ASCII becomes '?'. */
+ /* Escaped JSON strings are decoded; accented letters fold to ASCII (an e-acute becomes e). */
  const char *esc="{\"ac\":[{\"hex\":\"a3\",\"lat\":39.1,\"lon\":-76.6,\"flight\":\"AB\\\"C\","
                  "\"ownOp\":\"X\\u0041Y\\u00e9\"}]}";
  assert(sf_parse_adsb(esc,strlen(esc),39.1,-76.6,10,&r)&&r.count==1);
- assert(!strcmp(r.planes[0].callsign,"AB\"C")&&!strcmp(r.planes[0].operator_name,"XAY?"));
+ assert(!strcmp(r.planes[0].callsign,"AB\"C")&&!strcmp(r.planes[0].operator_name,"XAYe"));
+ /* The counting list: a fixed radius whatever the radar shows. Planes due north of the
+    made-up point at 0.5, 1.5, ... 11.5 miles; radar 1 mile, counting 10 miles, room for 6. */
+ {
+   char js[2048]; size_t k=(size_t)snprintf(js,sizeof(js),"{\"ac\":[");
+   for(int i=0;i<12;i++)
+     k+=(size_t)snprintf(js+k,sizeof(js)-k,"%s{\"hex\":\"b%05d\",\"lat\":%.6f,\"lon\":-76.7,\"alt_baro\":3000}",
+                         i?",":"",i,39.15+(i+0.5)/69.05);
+   k+=(size_t)snprintf(js+k,sizeof(js)-k,"]}");
+   sf_plane_t list[6]; sf_tally_list_t t={list,6,0,0};
+   assert(sf_parse_adsb_tally(js,k,39.15,-76.70,1,&r,SF_COUNT_MILES,&t));
+   assert(r.count==1&&r.planes[0].distance_miles<1&&r.ignored==11);   /* the radar: its own radius */
+   assert(t.count==6&&t.dropped==4);                                    /* 10 within 10 miles, 6 fit */
+   float far=0; for(size_t i=0;i<t.count;i++) if(t.planes[i].distance_miles>far) far=t.planes[i].distance_miles;
+   assert(far<6.f);                                                     /* the nearest were kept */
+   sf_plane_t big[SF_COUNT_MAX]; sf_tally_list_t all={big,SF_COUNT_MAX,0,0};
+   assert(sf_parse_adsb_tally(js,k,39.15,-76.70,5,&r,SF_COUNT_MILES,&all)&&r.count==5&&all.count==10&&!all.dropped);
+   assert(!sf_parse_adsb_tally("{\"ac\":[",7,39,-76,1,&r,SF_COUNT_MILES,&all)&&all.count==0);   /* bad: nothing */
+   /* Bad after some planes were read: nothing either. */
+   char cut[2048]; memcpy(cut,js,k); memcpy(cut+k-2,"}x]}",4);
+   assert(!sf_parse_adsb_tally(cut,k+2,39.15,-76.70,1,&r,SF_COUNT_MILES,&all)&&all.count==0&&!all.dropped);
+   /* Farthest first: the nearer ones replace the farther (the 6 nearest stay). */
+   k=(size_t)snprintf(js,sizeof(js),"{\"ac\":[");
+   for(int i=11;i>=0;i--)
+     k+=(size_t)snprintf(js+k,sizeof(js)-k,"%s{\"hex\":\"c%05d\",\"lat\":%.6f,\"lon\":-76.7,\"alt_baro\":3000}",
+                         i<11?",":"",i,39.15+(i+0.5)/69.05);
+   k+=(size_t)snprintf(js+k,sizeof(js)-k,"]}");
+   t.count=0;
+   assert(sf_parse_adsb_tally(js,k,39.15,-76.70,1,&r,SF_COUNT_MILES,&t)&&t.count==6&&t.dropped==4);
+   for(size_t i=0;i<t.count;i++) assert(t.planes[i].distance_miles<6.f);
+   /* On the ground: on the radar, not counted. */
+   const char *parked="{\"ac\":[{\"hex\":\"d1\",\"lat\":39.16,\"lon\":-76.7,\"alt_baro\":\"ground\"},"
+                      "{\"hex\":\"d2\",\"lat\":39.16,\"lon\":-76.7,\"alt_baro\":2000}]}";
+   assert(sf_parse_adsb_tally(parked,strlen(parked),39.15,-76.70,5,&r,SF_COUNT_MILES,&all)&&r.count==2&&all.count==1);
+   assert(!strcmp(all.planes[0].icao,"d2"));
+ }
  /* Closing a plane's details restarts the quiet window (no instant jump to weather). */
  sf_schedule_init(&s,0);
  assert(sf_schedule_tick(&s,1000,true,false,false)==SF_SCREEN_RADAR);
@@ -97,5 +132,26 @@ int main(void){
  assert(sf_schedule_tick(&s,32000,true,false,false)==SF_SCREEN_RADAR);
  assert(sf_schedule_tick(&s,61000,true,false,false)==SF_SCREEN_RADAR);
  assert(sf_schedule_tick(&s,62000,true,false,false)==SF_SCREEN_WEATHER);
+ /* The lifetime log: not in the rotation; once after Today's sky when due, or on request. */
+ sf_schedule_init(&s,0);
+ sf_schedule_set_today(&s,20);
+ assert(sf_schedule_next(&s,SF_SCREEN_TODAY)==SF_SCREEN_PHOTOS);
+ sf_schedule_lifetime_due(&s);
+ assert(sf_schedule_next(&s,SF_SCREEN_TODAY)==SF_SCREEN_LIFETIME);
+ assert(sf_schedule_tick(&s,120000,true,true,false)==SF_SCREEN_WEATHER);
+ assert(sf_schedule_tick(&s,150000,true,true,false)==SF_SCREEN_TODAY);
+ assert(sf_schedule_tick(&s,170000,true,true,false)==SF_SCREEN_LIFETIME);
+ assert(!s.lifetime_due);
+ assert(sf_schedule_tick(&s,209000,true,true,false)==SF_SCREEN_LIFETIME);   /* 40 s */
+ assert(sf_schedule_tick(&s,210000,true,true,false)==SF_SCREEN_PHOTOS);
+ assert(sf_schedule_tick(&s,270000,true,true,false)==SF_SCREEN_RADAR);
+ assert(sf_schedule_tick(&s,390000,true,true,false)==SF_SCREEN_WEATHER);
+ assert(sf_schedule_tick(&s,420000,true,true,false)==SF_SCREEN_TODAY);
+ assert(sf_schedule_tick(&s,440000,true,true,false)==SF_SCREEN_PHOTOS);   /* shown once */
+ sf_schedule_set_today(&s,0);   /* without Today's sky: after the weather */
+ sf_schedule_lifetime_due(&s);
+ assert(sf_schedule_next(&s,SF_SCREEN_WEATHER)==SF_SCREEN_LIFETIME);
+ sf_schedule_jump(&s,SF_SCREEN_LIFETIME,500000);   /* on request: no longer due */
+ assert(!s.lifetime_due && sf_schedule_next(&s,SF_SCREEN_LIFETIME)==SF_SCREEN_PHOTOS);
  puts("PASS: ADS-B parsing, BWI landmark position, heading, filtering, scheduler");return 0;
 }

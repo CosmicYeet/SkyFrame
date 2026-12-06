@@ -77,6 +77,8 @@ typedef enum { ESP_RST_UNKNOWN, ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RS
                ESP_RST_USB, ESP_RST_JTAG, ESP_RST_EFUSE, ESP_RST_PWR_GLITCH, ESP_RST_CPU_LOCKUP } esp_reset_reason_t;
 esp_reset_reason_t esp_reset_reason(void);
 void esp_restart(void) __attribute__((noreturn));
+typedef void (*shutdown_handler_t)(void);
+esp_err_t esp_register_shutdown_handler(shutdown_handler_t handle);   /* run by esp_restart */
 uint32_t esp_random(void);
 static inline uint32_t esp_rom_get_cpu_ticks_per_us(void) { return 240; }
 static inline esp_err_t esp_task_wdt_add(void *task) { (void)task; return ESP_OK; }
@@ -149,6 +151,7 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char *name, uint32_t
                                    UBaseType_t prio, TaskHandle_t *out, BaseType_t core);
 #define xTaskCreate(fn, name, stack, arg, prio, out) xTaskCreatePinnedToCore(fn, name, stack, arg, prio, out, 0)
 void vTaskDelete(TaskHandle_t t);
+static inline UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t) { (void)t; return 0; }   /* unknown */
 void vTaskDelay(TickType_t ticks);
 TickType_t xTaskGetTickCount(void);
 TaskHandle_t xTaskGetCurrentTaskHandle(void);

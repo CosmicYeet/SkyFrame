@@ -41,17 +41,20 @@ set_source_files_properties(${ROOT}/managed_components/espressif__esp_jpeg/tjpgd
   PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/shim/tjpgd.h")
 
 add_executable(skyframe_sim
-  sim_platform.c sim_services.c sim_update.c sim_icon_win.c
+  sim_platform.c sim_services.c sim_update.c sim_icon_win.c sim_lifetime_flash.c
   ${ROOT}/components/skyframe_update/skyframe_update_manifest.c
   ${ROOT}/main/main.c ${ROOT}/main/birthdays.c ${ROOT}/main/plane_library.c
   ${ROOT}/components/skyframe_engine/skyframe_engine.c
   ${ROOT}/components/skyframe_engine/skyframe_controller.c
   ${ROOT}/components/skyframe_engine/skyframe_today.c
   ${ROOT}/components/skyframe_engine/skyframe_orbit.c
+  ${ROOT}/components/skyframe_engine/skyframe_lifetime.c
+  ${ROOT}/components/skyframe_engine/skyframe_forecast.c
   ${ROOT}/components/skyframe_config/skyframe_config.c
   ${ROOT}/components/skyframe_net/skyframe_net.c
   ${ROOT}/components/skyframe_net/skyframe_urls.c
   ${ROOT}/components/skyframe_net/skyframe_routes.c
+  ${ROOT}/components/skyframe_net/skyframe_weather.c
   ${ROOT}/components/skyframe_ui/skyframe_ui.c
   ${ROOT}/components/skyframe_screens/skyframe_screens.c
   ${ROOT}/components/skyframe_screens/skyframe_photos.c

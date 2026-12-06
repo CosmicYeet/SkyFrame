@@ -5,6 +5,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "cJSON.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -91,7 +92,8 @@ static esp_err_t fetch_locked(const char *url,size_t max_payload,reply_t *reply,
  int status=esp_http_client_get_status_code(client);
  esp_http_client_cleanup(client);
  if(rc==ESP_OK&&status==404)rc=ESP_ERR_NOT_FOUND;
- else if(rc==ESP_OK&&(status!=200||reply->overflow||reply->used==0))rc=ESP_FAIL;
+ else if(reply->overflow)rc=ESP_ERR_INVALID_SIZE;   /* too big to take (or no PSRAM for it) */
+ else if(rc==ESP_OK&&(status!=200||reply->used==0))rc=ESP_FAIL;
  if(rc!=ESP_OK){
   if(!(quiet_404&&rc==ESP_ERR_NOT_FOUND))
    ESP_LOGW(TAG,"HTTPS fetch failed: status=%d err=%s oversized=%d",status,esp_err_to_name(rc),reply->overflow);
@@ -100,88 +102,54 @@ static esp_err_t fetch_locked(const char *url,size_t max_payload,reply_t *reply,
  return rc;
 }
 esp_err_t sf_net_get_aircraft(double lat,double lon,float radius,sf_aircraft_result_t *out){
+ return sf_net_get_aircraft_tally(lat,lon,radius,out,0,NULL);
+}
+esp_err_t sf_net_get_aircraft_tally(double lat,double lon,float radius,sf_aircraft_result_t *out,
+                                   float count_radius,sf_tally_list_t *tally){
  if(!out)return ESP_ERR_INVALID_ARG;
  memset(out,0,sizeof(*out));
- char url[180];if(!sf_aircraft_url(url,sizeof(url),lat,lon,radius))return ESP_ERR_INVALID_ARG;
- reply_t r;esp_err_t rc=fetch(url,SF_NET_AIRCRAFT_LIMIT,&r);if(rc!=ESP_OK)return rc;
- bool ok=sf_parse_adsb(r.body,r.used,lat,lon,radius,out);
+ if(tally)tally->count=tally->dropped=0;
+ float want=tally&&count_radius>radius?count_radius:radius;
+ /* A large radius over a busy area can be more than a reply may hold: ask again for less
+    (never less than the counting radius), and keep asking for that for a while rather
+    than downloading the too-big reply every update. */
+ static float shrunk_from,shrunk_to;static int64_t shrunk_at;
+ float fetch_radius=want;
+ if(shrunk_from==want&&shrunk_to>0&&esp_timer_get_time()-shrunk_at<SF_NET_SHRINK_RETRY_US)fetch_radius=shrunk_to;
+ float floor_miles=tally?count_radius:1;
+ reply_t r;esp_err_t rc;
+ for(;;){
+  char url[180];if(!sf_aircraft_url(url,sizeof(url),lat,lon,fetch_radius))return ESP_ERR_INVALID_ARG;
+  rc=fetch(url,SF_NET_AIRCRAFT_LIMIT,&r);
+  if(rc!=ESP_ERR_INVALID_SIZE)break;
+  float next=sf_aircraft_retry_miles(fetch_radius,floor_miles);
+  if(next<=0)break;
+  ESP_LOGW(TAG,"Aircraft: too many within %.0f miles for one reply; asking for %.0f",fetch_radius,next);
+  fetch_radius=next;
+ }
+ if(rc!=ESP_OK)return rc;
+ if(fetch_radius<want){
+  if(shrunk_from!=want||shrunk_to!=fetch_radius)shrunk_at=esp_timer_get_time();
+  shrunk_from=want;shrunk_to=fetch_radius;
+ }
+ else shrunk_from=shrunk_to=0;
+ bool ok=sf_parse_adsb_tally(r.body,r.used,lat,lon,radius,out,count_radius,tally);
  free(r.body);
+ out->fetched_miles=fetch_radius;   /* after the parser, which clears `out` */
  return ok?ESP_OK:ESP_ERR_INVALID_RESPONSE;
-}
-static bool json_num(cJSON *parent,const char *key,double *out){
- cJSON *v=cJSON_GetObjectItemCaseSensitive(parent,key);
- if(!cJSON_IsNumber(v)||!isfinite(v->valuedouble))return false;
- *out=v->valuedouble;return true;
 }
 static void json_str(cJSON *parent,const char *key,char *dest,size_t cap){
  cJSON *v=cJSON_GetObjectItemCaseSensitive(parent,key);
  if(cJSON_IsString(v)&&v->valuestring)sf_ascii_fold(v->valuestring,dest,cap);   /* "Zürich" -> "Zurich" */
 }
-/* "2026-11-19T16:52" -> "16:52" */
-static void json_clock(cJSON *item,char *dest,size_t cap){
- if(!cJSON_IsString(item)||!item->valuestring)return;
- const char *t=strchr(item->valuestring,'T');
- snprintf(dest,cap,"%.5s",t?t+1:item->valuestring);
-}
 esp_err_t sf_net_get_weather(double lat,double lon,sf_weather_t *out){
  if(!out)return ESP_ERR_INVALID_ARG;
  memset(out,0,sizeof(*out));
- char url[512];if(!sf_weather_url(url,sizeof(url),lat,lon))return ESP_ERR_INVALID_ARG;
+ char url[768];if(!sf_weather_url(url,sizeof(url),lat,lon))return ESP_ERR_INVALID_ARG;
  reply_t r;esp_err_t rc=fetch(url,SF_NET_WEATHER_LIMIT,&r);if(rc!=ESP_OK)return rc;
  cJSON *root=json_parse(r.body,r.used);free(r.body);
  if(!root)return ESP_ERR_INVALID_RESPONSE;
- cJSON *current=cJSON_GetObjectItemCaseSensitive(root,"current");
- cJSON *daily=cJSON_GetObjectItemCaseSensitive(root,"daily");
- double temp=0,code=0,day=0,v=0;
- bool valid=cJSON_IsObject(current)&&cJSON_IsObject(daily)&&
-   json_num(current,"temperature_2m",&temp)&&json_num(current,"weather_code",&code)&&
-   json_num(current,"is_day",&day);
- cJSON *highs=cJSON_GetObjectItemCaseSensitive(daily,"temperature_2m_max");
- cJSON *lows=cJSON_GetObjectItemCaseSensitive(daily,"temperature_2m_min");
- cJSON *high=cJSON_GetArrayItem(highs,0),*low=cJSON_GetArrayItem(lows,0);
- valid=valid&&cJSON_IsNumber(high)&&cJSON_IsNumber(low)&&isfinite(high->valuedouble)&&isfinite(low->valuedouble);
- if(valid){
-   out->temp_f=(float)temp;out->weather_code=(int)code;out->is_day=(day!=0);
-   out->high_f=(float)high->valuedouble;out->low_f=(float)low->valuedouble;
-   /* Supporting details are optional; a missing field shows as "--", never a made-up value. */
-   out->feels_f=json_num(current,"apparent_temperature",&v)?(float)v:NAN;
-   out->humidity=json_num(current,"relative_humidity_2m",&v)?(int)lround(v):-1;
-   out->wind_mph=json_num(current,"wind_speed_10m",&v)?(float)v:NAN;
-   out->wind_dir_deg=json_num(current,"wind_direction_10m",&v)?(float)v:NAN;
-   cJSON *rain=cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(daily,"precipitation_probability_max"),0);
-   out->precip_chance=(cJSON_IsNumber(rain)&&isfinite(rain->valuedouble))?(int)lround(rain->valuedouble):-1;
-   if(json_num(root,"utc_offset_seconds",&v)&&fabs(v)<=14*3600){out->utc_offset_s=(int)v;out->has_utc_offset=true;}
-   json_clock(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(daily,"sunrise"),0),out->sunrise,sizeof(out->sunrise));
-   json_clock(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(daily,"sunset"),0),out->sunset,sizeof(out->sunset));
-   cJSON *time=cJSON_GetObjectItemCaseSensitive(current,"time");
-   if(cJSON_IsString(time)&&time->valuestring)snprintf(out->observation_time,sizeof(out->observation_time),"%s",time->valuestring);
-   /* Next SF_WEATHER_HOURS forecast slots; do not fail current weather if absent. */
-   cJSON *hourly=cJSON_GetObjectItemCaseSensitive(root,"hourly");
-   cJSON *times=cJSON_GetObjectItemCaseSensitive(hourly,"time");
-   cJSON *temps=cJSON_GetObjectItemCaseSensitive(hourly,"temperature_2m");
-   cJSON *codes=cJSON_GetObjectItemCaseSensitive(hourly,"weather_code");
-   cJSON *days=cJSON_GetObjectItemCaseSensitive(hourly,"is_day");
-   cJSON *chances=cJSON_GetObjectItemCaseSensitive(hourly,"precipitation_probability");
-   int picked=0;
-   for(int i=0; i<cJSON_GetArraySize(times) && picked<SF_WEATHER_HOURS; i++){
-      cJSON *t=cJSON_GetArrayItem(times,i), *tv=cJSON_GetArrayItem(temps,i), *w=cJSON_GetArrayItem(codes,i);
-      const char *current_s=(cJSON_IsString(time)?time->valuestring:NULL);
-      if(current_s && cJSON_IsString(t) && t->valuestring &&
-         strncmp(t->valuestring,current_s,13)<=0) continue;
-      if(cJSON_IsString(t)&&t->valuestring&&cJSON_IsNumber(tv)&&cJSON_IsNumber(w)){
-         const char *hh=strchr(t->valuestring,'T');
-         snprintf(out->hourly[picked].time,sizeof(out->hourly[picked].time),"%s",hh?hh+1:t->valuestring);
-         out->hourly[picked].temp_f=(float)tv->valuedouble;
-         out->hourly[picked].weather_code=w->valueint;
-         cJSON *d=cJSON_GetArrayItem(days,i);
-         out->hourly[picked].is_day=cJSON_IsNumber(d)?(d->valueint!=0):true;
-         cJSON *pc=cJSON_GetArrayItem(chances,i);
-         out->hourly[picked].precip_chance=cJSON_IsNumber(pc)?pc->valueint:-1;
-         out->hourly[picked].valid=true; picked++;
-      }
-   }
-   out->valid=true;
- }
+ bool valid=sf_weather_from_json(root,out);   /* skyframe_weather.c */
  cJSON_Delete(root);
  return valid?ESP_OK:ESP_ERR_INVALID_RESPONSE;
 }
