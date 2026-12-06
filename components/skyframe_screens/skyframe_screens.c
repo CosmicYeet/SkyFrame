@@ -25,7 +25,7 @@ static lv_obj_t *feels_label, *clock_label, *footer_label;
 static lv_obj_t *screens_parent;     /* for the settings and test screens, built on demand */
 static lv_obj_t *range_low, *range_high, *range_bar, *range_dot;
 enum { CHIP_HUMIDITY, CHIP_WIND, CHIP_RAIN, CHIP_SUN, CHIP_COUNT };
-static lv_obj_t *chip_value[CHIP_COUNT], *sun_chip_name;
+static lv_obj_t *chip_value[CHIP_COUNT], *sun_chip_name, *precip_chip_name, *precip_chip_icon;
 static lv_color_t page_top, page_bot;   /* set by set_page_colors() */
 static void build_usb_notice(lv_obj_t *parent);
 static void build_verse(lv_obj_t *parent);
@@ -306,7 +306,7 @@ static void plain_obj(lv_obj_t *o) {
 }
 /* ---- Small drawn icons (the fonts have no radar, sun, plane or raindrop) ----------
    An object of the icon's size that draws itself; not clickable, so taps reach its parent. */
-typedef enum { ICON_RADAR, ICON_SUN, ICON_PLANE, ICON_DROP } icon_kind_t;
+typedef enum { ICON_RADAR, ICON_SUN, ICON_PLANE, ICON_DROP, ICON_WIND, ICON_RAIN, ICON_SNOW } icon_kind_t;
 static lv_opa_t icon_opa = LV_OPA_COVER;
 static void icon_line(lv_draw_ctx_t *ctx, lv_color_t c, int w, float x1, float y1, float x2, float y2) {
     lv_draw_line_dsc_t d; lv_draw_line_dsc_init(&d);
@@ -392,6 +392,45 @@ static void icon_draw(lv_event_t *e) {
         lv_draw_polygon(ctx, &d, p, (uint16_t)n);
         break;
     }
+    case ICON_WIND: {    /* three gusts: the top one curls up at its end, the bottom one down */
+        lv_color_t c = lv_color_hex(0xBFD9F2);
+        float k = s / 16.f, x0 = (float)a.x1, y0 = (float)a.y1, r = 2.2f * k;
+        lv_draw_arc_dsc_t d; lv_draw_arc_dsc_init(&d);
+        d.color = c; d.width = (lv_coord_t)lroundf(1.6f * k); d.opa = icon_opa; d.rounded = 1;
+        if (d.width < 1) d.width = 1;
+        icon_line(ctx, c, d.width, x0 + 1.f * k, y0 + 5.5f * k, x0 + 10.f * k, y0 + 5.5f * k);
+        lv_point_t p1 = {(lv_coord_t)lroundf(x0 + 10.f * k), (lv_coord_t)lroundf(y0 + 5.5f * k - r)};
+        lv_draw_arc(ctx, &d, &p1, (uint16_t)lroundf(r), 180, 90);   /* over the top, round, back under */
+        icon_line(ctx, c, d.width, x0 + 3.f * k, y0 + 9.f * k, x0 + 14.f * k, y0 + 9.f * k);
+        icon_line(ctx, c, d.width, x0 + 1.f * k, y0 + 12.5f * k, x0 + 8.f * k, y0 + 12.5f * k);
+        lv_point_t p2 = {(lv_coord_t)lroundf(x0 + 8.f * k), (lv_coord_t)lroundf(y0 + 12.5f * k + r)};
+        lv_draw_arc(ctx, &d, &p2, (uint16_t)lroundf(r), 270, 180);  /* down and round, back over */
+        break;
+    }
+    case ICON_RAIN:      /* a small cloud, and under it rain (slanted streaks) or snow (dots) */
+    case ICON_SNOW: {
+        lv_color_t cloud = lv_color_hex(0xDCE6F2);
+        float k = s / 16.f, x0 = (float)a.x1, y0 = (float)a.y1;
+        icon_disc(ctx, cloud, x0 + 4.6f * k, y0 + 6.2f * k, 2.6f * k);
+        icon_disc(ctx, cloud, x0 + 8.4f * k, y0 + 4.6f * k, 3.6f * k);
+        icon_disc(ctx, cloud, x0 + 11.8f * k, y0 + 6.6f * k, 2.4f * k);
+        lv_draw_rect_dsc_t d; lv_draw_rect_dsc_init(&d);
+        d.bg_color = cloud; d.bg_opa = icon_opa; d.radius = (lv_coord_t)lroundf(1.5f * k);
+        lv_area_t base = {(lv_coord_t)lroundf(x0 + 2.f * k), (lv_coord_t)lroundf(y0 + 6.f * k),
+                          (lv_coord_t)lroundf(x0 + 14.2f * k), (lv_coord_t)lroundf(y0 + 9.f * k)};
+        lv_draw_rect(ctx, &d, &base);
+        static const float col[3] = {5.f, 8.5f, 12.f};
+        if (kind == ICON_RAIN) {
+            lv_color_t blue = lv_color_hex(0x6EB6FF);
+            for (int i = 0; i < 3; i++)
+                icon_line(ctx, blue, (int)lroundf(1.6f * k) > 0 ? (int)lroundf(1.6f * k) : 1,
+                          x0 + col[i] * k, y0 + 11.5f * k, x0 + (col[i] - 1.2f) * k, y0 + 15.f * k);
+        } else {
+            static const float row[3] = {12.6f, 14.9f, 12.6f};
+            for (int i = 0; i < 3; i++) icon_disc(ctx, WHITE, x0 + col[i] * k, y0 + row[i] * k, 1.1f * k);
+        }
+        break;
+    }
     }
 }
 static lv_obj_t *drawn_icon(lv_obj_t *parent, icon_kind_t kind, int size) {
@@ -399,6 +438,12 @@ static lv_obj_t *drawn_icon(lv_obj_t *parent, icon_kind_t kind, int size) {
     lv_obj_set_size(o, size, size);
     lv_obj_add_event_cb(o, icon_draw, LV_EVENT_DRAW_MAIN, (void *)(uintptr_t)kind);
     return o;
+}
+static void drawn_icon_set(lv_obj_t *o, icon_kind_t kind) {
+    if (!o || (icon_kind_t)(uintptr_t)lv_obj_get_event_user_data(o, icon_draw) == kind) return;
+    lv_obj_remove_event_cb(o, icon_draw);
+    lv_obj_add_event_cb(o, icon_draw, LV_EVENT_DRAW_MAIN, (void *)(uintptr_t)kind);
+    lv_obj_invalidate(o);
 }
 /* "16:49" -> "4:49 PM"; empty on bad input. */
 static void clock_12h(const char *hhmm, char *out, size_t cap) {
@@ -466,11 +511,11 @@ static void build_weather(lv_obj_t *parent) {
     lv_obj_add_flag(range_dot, LV_OBJ_FLAG_HIDDEN);
 
     /* y 258-312: humidity / wind / rain / next sunrise or sunset chips */
-    /* Widths fit what each shows: wind needs the most ("25 mph NW"), rain the least ("100%").
-       348 px in all, centered. */
+    /* Widths fit what each shows: wind needs the most ("25 mph NW"), rain the least ("100%"),
+       humidity its long name and the drop. 370 px in all, centered. */
     static const char *chip_names[CHIP_COUNT] = {"HUMIDITY", "WIND", "RAIN", ""};
-    static const int chip_w[CHIP_COUNT] = {74, 108, 64, 84};
-    for (int i = 0, x = 66; i < CHIP_COUNT; x += chip_w[i] + 6, i++) {
+    static const int chip_w[CHIP_COUNT] = {92, 108, 68, 84};
+    for (int i = 0, x = 55; i < CHIP_COUNT; x += chip_w[i] + 6, i++) {
         int w = chip_w[i];
         lv_obj_t *chip = lv_obj_create(weather_root); plain_obj(chip);
         lv_obj_set_pos(chip, x, 258);
@@ -479,19 +524,17 @@ static void build_weather(lv_obj_t *parent) {
         lv_obj_set_style_bg_color(chip, WHITE, 0);
         lv_obj_set_style_bg_opa(chip, LV_OPA_10, 0);
         chip_value[i] = plain_label(chip, "--", WHITE, LV_FONT_DEFAULT, 0, 28, w);   /* "100 mph NW" fits in wind's */
-        if (i != CHIP_SUN && i != CHIP_RAIN) {
-            plain_label(chip, chip_names[i], MUTED, &lv_font_montserrat_12, 0, 8, w);
-            continue;
-        }
-        /* Header with an icon: a raindrop before RAIN, a sun on the horizon before SUNRISE / SUNSET. */
+        /* Header with an icon: a drop before HUMIDITY, gusts before WIND, a cloud with rain
+           (or snow, on a snowy day) before RAIN (SNOW), a sun on the horizon before SUNRISE / SUNSET. */
         lv_obj_t *head = lv_obj_create(chip); plain_obj(head);
         lv_obj_set_size(head, w, 16); lv_obj_set_pos(head, 0, 7);
         lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(head, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_column(head, 4, 0);
-        if (i == CHIP_RAIN) {
-            drawn_icon(head, ICON_DROP, 16);
-            text_label(head, "RAIN", MUTED, &lv_font_montserrat_12);
+        if (i != CHIP_SUN) {
+            lv_obj_t *icon = drawn_icon(head, i == CHIP_HUMIDITY ? ICON_DROP : i == CHIP_WIND ? ICON_WIND : ICON_RAIN, 16);
+            lv_obj_t *name = text_label(head, chip_names[i], MUTED, &lv_font_montserrat_12);
+            if (i == CHIP_RAIN) { precip_chip_icon = icon; precip_chip_name = name; }
             continue;
         }
         lv_obj_t *icon = lv_obj_create(head); plain_obj(icon);   /* clips the disc to its top half */
@@ -609,6 +652,9 @@ void sf_weather_update(const sf_weather_t *w) {
     lv_label_set_text(chip_value[CHIP_WIND],b);
     if(w->precip_chance>=0) snprintf(b,sizeof(b),"%d%%",w->precip_chance); else snprintf(b,sizeof(b),"--");
     lv_label_set_text(chip_value[CHIP_RAIN],b);
+    bool snow=sf_wx_snow_today(w->weather_code,w->day_count>0&&w->days[0].valid?w->days[0].weather_code:-1);
+    lv_label_set_text(precip_chip_name,snow?"SNOW":"RAIN");
+    drawn_icon_set(precip_chip_icon,snow?ICON_SNOW:ICON_RAIN);
 
     /* Sun chip: the next sun event (sunset by day, sunrise by night) */
     char upd[24]="";
@@ -646,15 +692,90 @@ void sf_weather_set_clock(const char *text){
 #define FC_W 340                        /* the column of cards */
 #define FC_CELL 54                      /* one hour */
 #define FC_RAIN lv_color_hex(0x6EB6FF)
-#define FC_PULL_CLOSE 24                /* pulled this far past the top (~100 px of finger): closes */
-static lv_obj_t *fc_page;
+#define FC_PULL_CLOSE 100               /* let go pulled down this far: closes */
+#define FC_PULL_FLICK 24                /* or this far, moving down quickly */
+static lv_obj_t *fc_page,*fc_col;
 static wx_icon_t *fc_icons;             /* SF_FORECAST_HOURS + SF_FORECAST_DAYS (PSRAM, while open) */
 static lv_point_t fc_curve[SF_FORECAST_HOURS];
-static void fc_close_cb(lv_event_t *e){(void)e;sf_weather_forecast_close();}
+/* Pulled down from the top, the page follows the finger; let go, it slides away or back. */
+static bool fc_leaving; static bool fc_moved;   /* this touch dragged: not a long press or hold */
+static void fc_slid_out(lv_anim_t *a){(void)a;sf_weather_forecast_close();}
+static void fc_anim_y(void *o,int32_t v){lv_obj_set_y((lv_obj_t*)o,(lv_coord_t)v);}
+static void fc_slide(bool out){
+    if(!fc_page||fc_leaving)return;
+    fc_leaving=out;
+    lv_coord_t y=lv_obj_get_y(fc_page),to=out?480:0;
+    lv_anim_del(fc_page,NULL);
+    if(y==to){if(out)sf_weather_forecast_close();return;}
+    lv_anim_t a;lv_anim_init(&a);
+    lv_anim_set_var(&a,fc_page);
+    lv_anim_set_exec_cb(&a,fc_anim_y);
+    lv_anim_set_values(&a,y,to);
+    lv_anim_set_time(&a,out?120+(480-y)/4:180);   /* the rest of the way, quickly */
+    lv_anim_set_path_cb(&a,out?lv_anim_path_ease_in:lv_anim_path_ease_out);
+    if(out)lv_anim_set_ready_cb(&a,fc_slid_out);
+    lv_anim_start(&a);
+}
+static void fc_close_cb(lv_event_t *e){(void)e;fc_slide(true);}
+static lv_coord_t fc_anchor,fc_pull,fc_last_pull;   /* finger y where the pull starts; how far past it */
+/* While the page is pulled down the cards stay at the top (a move up lowers the page first). */
+static void fc_scrolled(lv_event_t *e){
+    lv_obj_t *col=lv_event_get_current_target(e);
+    if(fc_pull>0&&lv_obj_get_scroll_y(col)!=0)lv_obj_scroll_to_y(col,0,LV_ANIM_OFF);
+}
+static uint32_t fc_last_at;
+static float fc_speed;                               /* px per ms, down, smoothed */
+static void fc_pull_track(lv_event_code_t code){
+    if(!fc_page||!fc_col||fc_leaving)return;
+    lv_indev_t *in=lv_indev_get_act();
+    if(!in)return;
+    lv_point_t p;lv_indev_get_point(in,&p);
+    switch(code){
+    case LV_EVENT_PRESSED:
+        lv_anim_del(fc_page,NULL);   /* caught while springing back: carry on from there */
+        fc_pull=lv_obj_get_y(fc_page);fc_anchor=p.y-fc_pull;
+        fc_last_pull=fc_pull;fc_last_at=lv_tick_get();fc_speed=0;
+        break;
+    case LV_EVENT_PRESSING: {
+        lv_obj_t *so=lv_indev_get_scroll_obj(in);
+        if(so&&so!=fc_col){fc_anchor=p.y;break;}         /* the hour strip, sideways */
+        lv_coord_t sy=lv_obj_get_scroll_y(fc_col);
+        if(fc_pull<=0&&sy>0){
+            /* Scrolling the cards. This event comes before this move's scroll: whatever of the
+               move the cards can't take (they reach the top) pulls the page. */
+            lv_point_t v;lv_indev_get_vect(in,&v);
+            if(v.y<=sy){fc_anchor=p.y;break;}
+            fc_anchor=p.y-(v.y-sy);
+        }
+        else if(p.y<fc_anchor)fc_anchor=p.y;
+        fc_pull=p.y-fc_anchor;
+        if(fc_pull>0){
+            fc_moved=true;
+            lv_obj_scroll_to_y(fc_col,0,LV_ANIM_OFF);    /* the cards stay put while the page moves */
+        }
+        lv_obj_set_y(fc_page,fc_pull);
+        uint32_t dt=lv_tick_elaps(fc_last_at);
+        if(dt>0){
+            float v=(float)(fc_pull-fc_last_pull)/(float)dt;
+            fc_speed=fc_speed*0.5f+v*0.5f;
+            fc_last_pull=fc_pull;fc_last_at=lv_tick_get();
+        }
+        break;
+    }
+    case LV_EVENT_RELEASED: case LV_EVENT_PRESS_LOST:
+        if(lv_tick_elaps(fc_last_at)>80)fc_speed=0;      /* held still before letting go */
+        if(fc_pull>=FC_PULL_CLOSE||(fc_pull>=FC_PULL_FLICK&&fc_speed>0.4f))fc_slide(true);
+        else if(lv_obj_get_y(fc_page)!=0)fc_slide(false);
+        fc_pull=0;
+        break;
+    default: break;
+    }
+}
 /* Long press (next screen) and the 5 s hold (settings) work here as on the screen under it.
    A drag, of the page or the hour strip, is neither. */
-static bool fc_moved;
 static void fc_touch(lv_event_t *e){
+    fc_pull_track(lv_event_get_code(e));
+    if(!fc_page||fc_leaving)return;
     switch(lv_event_get_code(e)){
     case LV_EVENT_PRESSED: pressed_at=lv_tick_get();long_seen=hold_fired=fc_moved=false; break;
     case LV_EVENT_SCROLL_BEGIN: fc_moved=true; break;
@@ -671,25 +792,15 @@ static void fc_touch(lv_event_t *e){
     }
 }
 static void fc_track_touch(lv_obj_t *o){
-    static const lv_event_code_t codes[]={LV_EVENT_PRESSED,LV_EVENT_SCROLL_BEGIN,LV_EVENT_LONG_PRESSED,LV_EVENT_PRESSING,LV_EVENT_RELEASED};
+    static const lv_event_code_t codes[]={LV_EVENT_PRESSED,LV_EVENT_SCROLL_BEGIN,LV_EVENT_LONG_PRESSED,LV_EVENT_PRESSING,
+                                          LV_EVENT_RELEASED,LV_EVENT_PRESS_LOST};
     for(size_t i=0;i<sizeof(codes)/sizeof(codes[0]);i++)lv_obj_add_event_cb(o,fc_touch,codes[i],NULL);
 }
+/* A quick flick down where nothing scrolls (a short page). */
 static void fc_gesture(lv_event_t *e){
     (void)e;
     fc_moved=true;
-    if(lv_indev_get_gesture_dir(lv_indev_get_act())==LV_DIR_BOTTOM){lv_indev_wait_release(lv_indev_get_act());sf_weather_forecast_close();}
-}
-/* Pulled down past the top (wherever the drag began, the hour strip included): close once
-   it springs back. */
-static lv_coord_t fc_pull;
-static void fc_scrolled(lv_event_t *e){
-    lv_obj_t *col=lv_event_get_current_target(e);
-    switch(lv_event_get_code(e)){
-    case LV_EVENT_SCROLL_BEGIN: fc_pull=0; break;
-    case LV_EVENT_SCROLL: { lv_coord_t y=lv_obj_get_scroll_y(col); if(y<fc_pull)fc_pull=y; break; }
-    case LV_EVENT_SCROLL_END: if(fc_pull< -FC_PULL_CLOSE){fc_pull=0;sf_weather_forecast_close();} break;
-    default: break;
-    }
+    if(lv_indev_get_gesture_dir(lv_indev_get_act())==LV_DIR_BOTTOM){lv_indev_wait_release(lv_indev_get_act());fc_slide(true);}
 }
 static lv_obj_t *fc_card(lv_obj_t *parent,int h){
     lv_obj_t *c=lv_obj_create(parent);plain_obj(c);
@@ -711,7 +822,6 @@ static void fc_icon(wx_icon_t *ic,lv_obj_t *parent,int x,int y,int size,int code
     ic->bg=lv_color_mix(WHITE,under,26);   /* the card: 10% white over the page */
     wx_draw(ic,code,day);
 }
-static bool fc_snowy(int code){return (code>=71&&code<=77)||code==85||code==86;}
 /* One line about what's coming: rain (or snow) in the next 24 hours, else the next day. */
 static void fc_summary(const sf_weather_t *w,char *out,size_t cap){
     int known=0;
@@ -720,7 +830,7 @@ static void fc_summary(const sf_weather_t *w,char *out,size_t cap){
         if(h->precip_chance>=0)known++;
         if(h->precip_chance>=50){
             char t[12];sf_wx_hour_label(h->time,t,sizeof(t));
-            snprintf(out,cap,"%s likely %s %s",fc_snowy(h->weather_code)?"Snow":"Rain",i==0?"from":"around",t);
+            snprintf(out,cap,"%s likely %s %s",sf_wx_is_snow(h->weather_code)?"Snow":"Rain",i==0?"from":"around",t);
             return;
         }
     }
@@ -749,13 +859,13 @@ static void fc_build(void){
     lv_obj_set_size(col,480,480);
     lv_obj_set_scroll_dir(col,LV_DIR_VER);
     lv_obj_set_scrollbar_mode(col,LV_SCROLLBAR_MODE_OFF);
+    lv_obj_clear_flag(col,LV_OBJ_FLAG_SCROLL_ELASTIC);   /* past the top, the whole page moves instead */
     lv_obj_set_flex_flow(col,LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(col,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_top(col,22,0);lv_obj_set_style_pad_bottom(col,60,0);
     lv_obj_set_style_pad_row(col,10,0);
-    lv_obj_add_event_cb(col,fc_scrolled,LV_EVENT_SCROLL_BEGIN,NULL);
     lv_obj_add_event_cb(col,fc_scrolled,LV_EVENT_SCROLL,NULL);
-    lv_obj_add_event_cb(col,fc_scrolled,LV_EVENT_SCROLL_END,NULL);
+    fc_col=col;fc_leaving=false;fc_pull=0;
     fc_track_touch(col);
     int cards_y=0;   /* rough page y of each card, for the icons' cut-out color */
 
@@ -957,7 +1067,8 @@ void sf_weather_forecast_open(void){
 }
 void sf_weather_forecast_close(void){
     if(!fc_page)return;
-    lv_obj_del_async(fc_page);fc_page=NULL;
+    lv_anim_del(fc_page,NULL);
+    lv_obj_del_async(fc_page);fc_page=NULL;fc_col=NULL;fc_leaving=false;
     alert_pulse_run();
 }
 /* Back to "Waiting for weather" (a test's made-up weather when no real one has come yet). */
@@ -973,6 +1084,7 @@ void sf_weather_clear(void){
     lv_label_set_text(range_low,"--");lv_label_set_text(range_high,"--");
     lv_obj_add_flag(range_dot,LV_OBJ_FLAG_HIDDEN);
     for(int i=0;i<CHIP_COUNT;i++)lv_label_set_text(chip_value[i],"--");
+    lv_label_set_text(precip_chip_name,"RAIN");drawn_icon_set(precip_chip_icon,ICON_RAIN);
     draw_icon(&icon_now,-1,true);
     for(int i=0;i<SF_WEATHER_HOURS;i++){lv_label_set_text(forecast_time[i],"--");lv_label_set_text(forecast_temp[i],"--");draw_icon(&icon_hour[i],-1,true);}
 }
@@ -1845,6 +1957,11 @@ enum { ROW_RAM_LOW, ROW_BLOCK, ROW_PSRAM, ROW_SD, ROW_BATTERY, ROW_WIFI, ROW_IP,
        ROW_COUNT };
 
 static lv_obj_t *test_root, *test_list, *test_badge, *web_note, *test_version;
+/* Three tabs, each its own scrolling list. The tab is kept while previews run (the menu is
+   rebuilt when one ends) and until SkyFrame restarts. */
+enum { TAB_PREVIEWS, TAB_SYSTEM, TAB_DEVICE, TAB_COUNT };
+static lv_obj_t *test_tabs[TAB_COUNT], *tab_buttons[TAB_COUNT];
+static int test_tab;
 /* "Check for updates": once tapped, its label shows the check as it goes (the System
    panel's Updates row is far up the list). */
 static lv_obj_t *update_button_label, *backup_button_label, *log_button_label;
@@ -1890,7 +2007,7 @@ static lv_obj_t *card(lv_obj_t *parent){
 static lv_obj_t *test_button(lv_obj_t *parent,sf_test_action_t a,const char *icon,const char *text,
                         lv_color_t icon_color,lv_color_t bg,bool wide){
     lv_obj_t *b=lv_btn_create(parent);
-    lv_obj_set_size(b,wide?LIST_W:(LIST_W-10)/2,wide?52:72);
+    lv_obj_set_size(b,wide?LIST_W:(LIST_W-20)/3,wide?52:78);   /* tiles: three to a row */
     lv_obj_set_style_radius(b,16,0);
     lv_obj_set_style_shadow_width(b,0,0);
     lv_obj_set_style_bg_color(b,bg,0);
@@ -1904,6 +2021,11 @@ static lv_obj_t *test_button(lv_obj_t *parent,sf_test_action_t a,const char *ico
     text_label(b,icon,icon_color,&lv_font_montserrat_20);
     lv_obj_t *l=text_label(b,text,WHITE,LV_FONT_DEFAULT);
     if(wide){lv_label_set_long_mode(l,LV_LABEL_LONG_DOT);lv_obj_set_style_max_width(l,LIST_W-60,0);}
+    else{   /* a narrow tile: up to two centred lines */
+        lv_label_set_long_mode(l,LV_LABEL_LONG_WRAP);lv_obj_set_width(l,(LIST_W-20)/3-10);
+        lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
+        lv_obj_set_style_text_line_space(l,-2,0);
+    }
     return l;
 }
 /* "Name ........ value" row; returns the value label. */
@@ -1918,6 +2040,36 @@ static lv_obj_t *stat_row(lv_obj_t *parent,const char *name,lv_color_t value_col
     lv_obj_align(v,LV_ALIGN_RIGHT_MID,0,0);
     return v;
 }
+static const char *const row_names[ROW_COUNT]={
+    [ROW_RAM_LOW]="Lowest free RAM",[ROW_BLOCK]="Largest RAM block",[ROW_PSRAM]="PSRAM",
+    [ROW_SD]="microSD",[ROW_BATTERY]="Battery",[ROW_WIFI]="Wi-Fi",[ROW_IP]="IP address",
+    [ROW_UPTIME]="Running for",[ROW_BOOTS]="Times started",[ROW_RESET]="Last restart",
+    [ROW_CRASH]="Last crash",[ROW_CLOCK]="Processor",[ROW_VERSION]="Built",[ROW_UPDATE]="Updates",[ROW_ISS]="Space station",[ROW_LIFELOG]="All-time log",
+    [ROW_LOG]="Log",[ROW_USB]="USB serial"};
+/* A titled card of stat rows; returns the card (more rows can follow). */
+static lv_obj_t *stat_card(lv_obj_t *list,const char *title,const int *rows,int n){
+    section(list,title,ACCENT_GREEN);
+    lv_obj_t *c=card(list);
+    for(int i=0;i<n;i++)row_value[rows[i]]=stat_row(c,row_names[rows[i]],WHITE);
+    return c;
+}
+/* A faint line at the top of a tab. */
+static void note_label(lv_obj_t *list,const char *text){
+    lv_obj_t *l=text_label(list,text,FAINT,&lv_font_montserrat_12);
+    lv_obj_set_style_pad_top(l,2,0);
+}
+static void show_tab(int tab){
+    if(tab<0||tab>=TAB_COUNT)tab=TAB_PREVIEWS;
+    test_tab=tab;
+    for(int i=0;i<TAB_COUNT;i++){
+        if(!test_tabs[i])continue;
+        if(i==tab)lv_obj_clear_flag(test_tabs[i],LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(test_tabs[i],LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_bg_opa(tab_buttons[i],i==tab?LV_OPA_30:LV_OPA_TRANSP,0);
+        lv_obj_set_style_bg_opa(tab_buttons[i],i==tab?LV_OPA_40:LV_OPA_20,LV_STATE_PRESSED);
+        lv_obj_set_style_text_color(lv_obj_get_child(tab_buttons[i],0),i==tab?WHITE:MUTED,0);
+    }
+}
+static void tab_clicked(lv_event_t *e){show_tab((int)(uintptr_t)lv_event_get_user_data(e));}
 static void build_test_menu(void){
     test_root=overlay_screen(lv_color_hex(0x16263F),lv_color_hex(0x080E1C));   /* the verse page's night blue */
     /* y 30-92: header, with the exact firmware running (for support questions) */
@@ -1925,38 +2077,54 @@ static void build_test_menu(void){
     test_version=plain_label(test_root,"",ACCENT_GOLD,&lv_font_montserrat_12,80,60,320);
     lv_label_set_long_mode(test_version,LV_LABEL_LONG_DOT);
     lv_obj_set_height(test_version,lv_font_get_line_height(&lv_font_montserrat_12));
-    plain_label(test_root,"Previews change nothing  \xE2\x80\xA2  Device buttons do",FAINT,&lv_font_montserrat_12,90,76,300);
+    /* y 84-122: the tabs. */
+    lv_obj_t *bar=lv_obj_create(test_root);plain_obj(bar);
+    lv_obj_set_size(bar,300,38);lv_obj_set_pos(bar,90,84);
+    lv_obj_set_style_radius(bar,19,0);
+    lv_obj_set_style_bg_color(bar,WHITE,0);lv_obj_set_style_bg_opa(bar,LV_OPA_10,0);
+    lv_obj_set_style_pad_all(bar,3,0);
+    lv_obj_set_flex_flow(bar,LV_FLEX_FLOW_ROW);
+    static const char *const tab_names[TAB_COUNT]={"Previews","System","Device"};
+    for(int i=0;i<TAB_COUNT;i++){
+        lv_obj_t *b=lv_btn_create(bar);
+        lv_obj_set_size(b,(300-6)/TAB_COUNT,32);
+        lv_obj_set_style_radius(b,16,0);
+        lv_obj_set_style_shadow_width(b,0,0);
+        lv_obj_set_style_bg_color(b,WHITE,0);
+        lv_obj_add_event_cb(b,tab_clicked,LV_EVENT_CLICKED,(void*)(uintptr_t)i);
+        lv_obj_center(text_label(b,tab_names[i],WHITE,LV_FONT_DEFAULT));
+        tab_buttons[i]=b;
+    }
 
-    /* y 96-390: the scrolling list, 340 wide so its corners stay inside the glass. */
-    test_list=lv_obj_create(test_root);
-    lv_obj_remove_style_all(test_list);
-    lv_obj_set_pos(test_list,(480-LIST_W)/2,96);lv_obj_set_size(test_list,LIST_W,294);
-    lv_obj_set_scroll_dir(test_list,LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(test_list,LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_flex_flow(test_list,LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(test_list,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(test_list,10,0);
-    lv_obj_set_style_pad_bottom(test_list,16,0);
+    /* y 130-390: one scrolling list per tab, 340 wide so its corners stay inside the glass. */
+    for(int i=0;i<TAB_COUNT;i++){
+        lv_obj_t *l=lv_obj_create(test_root);
+        lv_obj_remove_style_all(l);
+        lv_obj_set_pos(l,(480-LIST_W)/2,130);lv_obj_set_size(l,LIST_W,260);
+        lv_obj_set_scroll_dir(l,LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(l,LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_flex_flow(l,LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(l,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_row(l,10,0);
+        lv_obj_set_style_pad_bottom(l,16,0);
+        test_tabs[i]=l;
+    }
 
-    section(test_list,"PREVIEWS",ACCENT_GOLD);
-    lv_obj_t *g=list_box(test_list,LV_FLEX_FLOW_ROW_WRAP,10);
-    test_button(g,SF_TEST_OWNER_BIRTHDAY,LV_SYMBOL_BELL,"Owner's birthday",ACCENT_GOLD,WHITE,false);
-    test_button(g,SF_TEST_FAMILY_BIRTHDAY,LV_SYMBOL_IMAGE,"Family birthday",ACCENT_GOLD,WHITE,false);
-    test_button(g,SF_TEST_TRAFFIC,LV_SYMBOL_GPS,"Sample traffic",ACCENT_GOLD,WHITE,false);
-    test_button(g,SF_TEST_NIGHT,LV_SYMBOL_EYE_CLOSE,"Night mode",ACCENT_GOLD,WHITE,false);
-
+    /* Previews: nothing changes, nothing is saved. */
+    test_list=test_tabs[TAB_PREVIEWS];
+    note_label(test_list,"Previews change nothing and save nothing");
     section(test_list,"SCREENS",ACCENT_BLUE);
-    g=list_box(test_list,LV_FLEX_FLOW_ROW_WRAP,10);
+    lv_obj_t *g=list_box(test_list,LV_FLEX_FLOW_ROW_WRAP,10);
     test_button(g,SF_TEST_TOUR,LV_SYMBOL_PLAY,"Screen tour",ACCENT_BLUE,WHITE,true);
-    test_button(g,SF_TEST_USB,LV_SYMBOL_USB,"USB transfer",ACCENT_BLUE,WHITE,false);
-    test_button(g,SF_TEST_WIFI,LV_SYMBOL_WIFI,"Wi-Fi problem",ACCENT_BLUE,WHITE,false);
     test_button(g,SF_TEST_TODAY,LV_SYMBOL_LIST,"Today's sky",ACCENT_BLUE,WHITE,false);
-    test_button(g,SF_TEST_SPLASH,LV_SYMBOL_POWER,"Startup",ACCENT_BLUE,WHITE,false);
-    test_button(g,SF_TEST_SATELLITE,LV_SYMBOL_GPS,"Satellite radar",ACCENT_BLUE,WHITE,false);
-    test_button(g,SF_TEST_RANGES,LV_SYMBOL_REFRESH,"Radar ranges",ACCENT_BLUE,WHITE,false);
     test_button(g,SF_TEST_ALLTIME,LV_SYMBOL_LIST,"All-time log",ACCENT_BLUE,WHITE,false);
     test_button(g,SF_TEST_MILESTONE,LV_SYMBOL_OK,"Milestone",ACCENT_BLUE,WHITE,false);
     test_button(g,SF_TEST_FORECAST,LV_SYMBOL_UP,"Forecast",ACCENT_BLUE,WHITE,false);
+    test_button(g,SF_TEST_SATELLITE,LV_SYMBOL_GPS,"Satellite radar",ACCENT_BLUE,WHITE,false);
+    test_button(g,SF_TEST_RANGES,LV_SYMBOL_REFRESH,"Radar ranges",ACCENT_BLUE,WHITE,false);
+    test_button(g,SF_TEST_SPLASH,LV_SYMBOL_POWER,"Startup",ACCENT_BLUE,WHITE,false);
+    test_button(g,SF_TEST_USB,LV_SYMBOL_USB,"USB transfer",ACCENT_BLUE,WHITE,false);
+    test_button(g,SF_TEST_WIFI,LV_SYMBOL_WIFI,"Wi-Fi problem",ACCENT_BLUE,WHITE,false);
 
     section(test_list,"ALERTS",lv_color_hex(0xFF9F43));
     g=list_box(test_list,LV_FLEX_FLOW_ROW_WRAP,10);
@@ -1965,7 +2133,15 @@ static void build_test_menu(void){
     test_button(g,SF_TEST_OVERHEAD,LV_SYMBOL_UP,"Overhead now",lv_color_hex(0xFF9F43),WHITE,false);
     test_button(g,SF_TEST_ISS,LV_SYMBOL_GPS,"Space station",lv_color_hex(0xFF9F43),WHITE,false);
 
-    section(test_list,"SYSTEM",ACCENT_GREEN);
+    section(test_list,"BIRTHDAYS AND MODES",ACCENT_GOLD);
+    g=list_box(test_list,LV_FLEX_FLOW_ROW_WRAP,10);
+    test_button(g,SF_TEST_OWNER_BIRTHDAY,LV_SYMBOL_BELL,"Owner's birthday",ACCENT_GOLD,WHITE,false);
+    test_button(g,SF_TEST_FAMILY_BIRTHDAY,LV_SYMBOL_IMAGE,"Family birthday",ACCENT_GOLD,WHITE,false);
+    test_button(g,SF_TEST_TRAFFIC,LV_SYMBOL_GPS,"Sample traffic",ACCENT_GOLD,WHITE,false);
+    test_button(g,SF_TEST_NIGHT,LV_SYMBOL_EYE_CLOSE,"Night mode",ACCENT_GOLD,WHITE,false);
+
+    /* System: the live numbers, in small groups. */
+    test_list=test_tabs[TAB_SYSTEM];
     g=list_box(test_list,LV_FLEX_FLOW_ROW,10);
     static const char *const tile_names[TILE_COUNT]={"CPU","FREE RAM","CHIP"};
     for(int i=0;i<TILE_COUNT;i++){
@@ -1976,39 +2152,42 @@ static void build_test_menu(void){
         plain_label(t,tile_names[i],MUTED,&lv_font_montserrat_12,0,8,(LIST_W-20)/3);
         tile_value[i]=plain_label(t,"--",WHITE,&lv_font_montserrat_20,0,28,(LIST_W-20)/3);
     }
-    lv_obj_t *c=card(test_list);
-    static const char *const row_names[ROW_COUNT]={
-        [ROW_RAM_LOW]="Lowest free RAM",[ROW_BLOCK]="Largest RAM block",[ROW_PSRAM]="PSRAM",
-        [ROW_SD]="microSD",[ROW_BATTERY]="Battery",[ROW_WIFI]="Wi-Fi",[ROW_IP]="IP address",
-        [ROW_UPTIME]="Running for",[ROW_BOOTS]="Times started",[ROW_RESET]="Last restart",
-        [ROW_CRASH]="Last crash",[ROW_CLOCK]="Processor",[ROW_VERSION]="Built",[ROW_UPDATE]="Updates",[ROW_ISS]="Space station",[ROW_LIFELOG]="All-time log",
-        [ROW_LOG]="Log",[ROW_USB]="USB serial"};
-    for(int i=0;i<ROW_COUNT;i++)row_value[i]=stat_row(c,row_names[i],WHITE);
-
-    section(test_list,"WEB PAGES",ACCENT_GREEN);
-    c=card(test_list);
-    lv_obj_t *v=stat_row(c,"Address",ACCENT_GREEN);   /* the other pages are linked from it */
+    static const int memory_rows[]={ROW_RAM_LOW,ROW_BLOCK,ROW_PSRAM};
+    stat_card(test_list,"MEMORY",memory_rows,3);
+    lv_obj_t *c=stat_card(test_list,"NETWORK",(const int[]){ROW_WIFI,ROW_IP},2);
+    lv_obj_t *v=stat_row(c,"Web pages",ACCENT_GREEN);   /* the other pages are tabs on it */
     lv_label_set_text(v,"skyframe.local");
     web_row=lv_obj_get_parent(v);
-    v=stat_row(c,"Log",ACCENT_GREEN);         /* the live log, for when the cable can't reach */
+    v=stat_row(c,"Log page",ACCENT_GREEN);              /* the live log, for when the cable can't reach */
     lv_label_set_text(v,"skyframe.local/log");
     web_log_row=lv_obj_get_parent(v);
+    row_value[ROW_USB]=stat_row(c,row_names[ROW_USB],WHITE);
     web_note=text_label(c,"Not on the home Wi-Fi yet. Join the SkyFrame setup network and open http://192.168.4.1",
                         MUTED,LV_FONT_DEFAULT);
     lv_obj_set_width(web_note,LV_PCT(100));
     lv_obj_set_style_text_align(web_note,LV_TEXT_ALIGN_CENTER,0);
+    static const int storage_rows[]={ROW_SD,ROW_LIFELOG,ROW_LOG};
+    stat_card(test_list,"STORAGE",storage_rows,3);
+    static const int health_rows[]={ROW_UPTIME,ROW_BOOTS,ROW_RESET,ROW_CRASH,ROW_BATTERY};
+    stat_card(test_list,"RUNNING",health_rows,5);
+    static const int software_rows[]={ROW_VERSION,ROW_UPDATE,ROW_CLOCK,ROW_ISS};
+    stat_card(test_list,"SOFTWARE AND MORE",software_rows,4);
 
-    section(test_list,"DEVICE",lv_color_hex(0xFF8A80));
+    /* Device: these are real. The ones that can't be taken back sit apart, in red. */
+    test_list=test_tabs[TAB_DEVICE];
+    note_label(test_list,"These buttons really do it");
     update_tapped=false;
     update_button_label=test_button(test_list,SF_TEST_UPDATE,LV_SYMBOL_DOWNLOAD,"Check for updates",ACCENT_GREEN,ACCENT_GREEN,true);
     backup_tapped=false;
     backup_button_label=test_button(test_list,SF_TEST_BACKUP,LV_SYMBOL_SD_CARD,"Copy log to card",ACCENT_GOLD,ACCENT_GOLD,true);
+    log_button_label=test_button(test_list,SF_TEST_LOG_LINES,LV_SYMBOL_LIST,"Write test log lines",ACCENT_GREEN,ACCENT_GREEN,true);
+    section(test_list,"CAN'T BE UNDONE",lv_color_hex(0xFF8A80));
     reset_tapped=false;
     reset_button_label=test_button(test_list,SF_TEST_LIFE_RESET,LV_SYMBOL_TRASH,"Reset all-time stats",
                                    lv_color_hex(0xFF8A80),lv_color_hex(0xFF6B6B),true);
-    log_button_label=test_button(test_list,SF_TEST_LOG_LINES,LV_SYMBOL_LIST,"Write test log lines",ACCENT_GREEN,ACCENT_GREEN,true);
     test_button(test_list,SF_TEST_RESTART,LV_SYMBOL_REFRESH,"Restart SkyFrame",lv_color_hex(0xFF8A80),
                 lv_color_hex(0xFF6B6B),true);
+    show_tab(test_tab);
 
     /* y 398-446: Exit, always on screen. */
     lv_obj_t *exit=lv_btn_create(test_root);
@@ -2080,7 +2259,8 @@ void sf_test_menu_show(bool show){
     if(show){if(screens_parent){sf_lvmem_prefer_psram(true);build_test_menu();sf_lvmem_prefer_psram(false);
                                 lv_obj_clear_flag(test_root,LV_OBJ_FLAG_HIDDEN);}}
     else{lv_obj_del_async(test_root);test_root=NULL;update_button_label=NULL;update_tapped=false;backup_button_label=NULL;backup_tapped=false;
-         reset_button_label=NULL;reset_tapped=false;reset_confirm=NULL;log_button_label=NULL;}   /* the card goes with the menu */
+         reset_button_label=NULL;reset_tapped=false;reset_confirm=NULL;log_button_label=NULL;
+         for(int i=0;i<TAB_COUNT;i++)test_tabs[i]=tab_buttons[i]=NULL;}   /* the card goes with the menu */
 }
 static void apply_stats(void){
     if(!test_root||!have_test_stats)return;

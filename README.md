@@ -40,7 +40,7 @@ A details page with a **photo of that exact airplane** (it fades in over a typic
 <td valign="top">
 
 ### ⛅ Weather
-Temperature and conditions with drawn icons, feels-like, today's low/high bar, humidity, wind, chance of rain, the next sunrise or sunset, a four-hour forecast and a large clock (**swipe up** for the [forecast](#-forecast)). **Severe-weather alerts** from the National Weather Service appear as a colored card (warning, watch, advisory); tap it for the full text, or swipe it aside to hide it for 5 minutes (a new or more severe alert shows at once).
+Temperature and conditions with drawn icons, feels-like, today's low/high bar, humidity, wind, chance of rain (it says snow, with a snow cloud, on a snowy day), the next sunrise or sunset, a four-hour forecast and a large clock (**swipe up** for the [forecast](#-forecast)). **Severe-weather alerts** from the National Weather Service appear as a colored card (warning, watch, advisory); tap it for the full text, or swipe it aside to hide it for 5 minutes (a new or more severe alert shows at once).
 
 </td>
 <td valign="top">
@@ -88,7 +88,7 @@ Every plane ever counted (each aircraft once a day, within 10 miles): the total,
 <td valign="top">
 
 ### 🗓️ Forecast
-**Swipe up** on the weather (or tap *Forecast* at its foot): a one-line outlook ("Rain likely around 8 PM"), the **next 24 hours** in a strip you scroll sideways with icons, a temperature curve and rain chances, and the **next 7 days** with each day's low-high bar on the week's scale (a dot marks the temperature now), plus today's UV index, rain total, wind gusts, daylight, sunrise and sunset. Swipe down or tap *Done* to close.
+**Swipe up** on the weather (or tap *Forecast* at its foot): a one-line outlook ("Rain likely around 8 PM"), the **next 24 hours** in a strip you scroll sideways with icons, a temperature curve and rain chances, and the **next 7 days** with each day's low-high bar on the week's scale (a dot marks the temperature now), plus today's UV index, rain total, wind gusts, daylight, sunrise and sunset. Pull it down from the top (the page follows your finger; let go and it slides away, or back if you barely moved it) or tap *Done* to close.
 
 </td>
 </tr>
@@ -240,13 +240,14 @@ Saved Wi-Fi names show as `<Wi-Fi>` in both, and SkyFrame doesn't log people's n
 
 ## Test mode
 
-Hold any screen for 5 s to open settings, then hold the settings screen's background for another 5 s. Test mode shows the SkyFrame version and build, and lets you preview features without waiting for the real event:
+Hold any screen for 5 s to open settings, then hold the settings screen's background for another 5 s. Test mode shows the SkyFrame version and build, and has three tabs: **Previews** (features without waiting for the real event; they change and save nothing), **System** (live numbers, grouped as memory, network, storage, running and software) and **Device** (buttons that really act; the two that can't be undone are set apart in red). It stays on the tab you used last.
 
 <details>
 <summary><b>Tests and system information</b></summary>
 
 | Test | What it does | Length |
 |---|---|---|
+| **Previews tab** | | |
 | Owner's birthday | The owner's special birthday screen | 30 s |
 | Family birthday | The upcoming birthdays from `birthdays.txt`, in date order (**Next birthday** steps through them) | 30 s |
 | Sample traffic | A 737 squawking 7700, Air Force One, a C-17 and a medevac helicopter; tap them | 60 s |
@@ -260,16 +261,17 @@ Hold any screen for 5 s to open settings, then hold the settings screen's backgr
 | Weather alert | A sample Severe Thunderstorm Warning and Flood Watch; tap or swipe the card | 45 s |
 | Sighting alert | An Air Force One banner over the weather; tap it for the radar | 25 s |
 | Overhead now | A sample "Overhead now" card | 12 s |
-| Space station | A sample "ISS in 5 minutes" card (the **System** panel shows the real next pass) | 15 s |
+| Space station | A sample "ISS in 5 minutes" card (the **System** tab shows the real next pass) | 15 s |
 | All-time log / Milestone | The all-time log with sample numbers, as itself and as a milestone | 25 s |
 | Forecast | The forecast page (the real one, or a sample week before the first weather) | 60 s |
+| **Device tab** | | |
 | Check for updates | Checks for a newer version now and installs it; the button shows the result or the progress | |
 | Copy log to card | Copies the all-time log to the microSD card now | |
 | Reset all-time stats | Deletes the all-time log, after a confirmation (the card's copy is kept, renamed) | |
 | Write test log lines | Logs one information, warning and error line, to check the [log page](#the-log) and the USB serial port | |
 | Restart | Restarts SkyFrame | |
 
-The **System** panel shows CPU load per core, free memory, chip temperature, battery voltage, microSD space, Wi-Fi signal and channel, IP address, uptime, start count, the reason for the last restart, the last saved crash, the update status, the all-time log's size and last card copy, the log's size with its error and warning counts, and whether the USB serial port is open. Tap the yellow **TEST** banner to stop a test early. Previews change nothing; the **Device** buttons (updates, card copy, reset, restart) are real.
+The **System** tab shows CPU load per core, free memory, chip temperature, battery voltage, microSD space, Wi-Fi signal and channel, IP address, uptime, start count, the reason for the last restart, the last saved crash, the update status, the all-time log's size and last card copy, the log's size with its error and warning counts, and whether the USB serial port is open. Tap the yellow **TEST** banner to stop a test early.
 
 The serial log adds a line every 30 s with CPU load, free memory and frame timing (frames per second, drawing time per frame), and every 5 minutes the stack each task has left: useful for comparing builds on the device.
 

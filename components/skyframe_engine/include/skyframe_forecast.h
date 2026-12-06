@@ -20,5 +20,10 @@ void sf_wx_hour_label(const char *hhmm, char *out, size_t cap);
 void sf_wx_bar(float low, float high, float week_low, float week_high, int track, int min_w, int *x, int *w);
 /* UV index in words: "Low", "Moderate", "High", "Very high", "Extreme"; "" when unknown (< 0). */
 const char *sf_wx_uv_word(float uv);
+/* WMO weather code is snow: snowfall, snow grains, snow showers (71-77, 85, 86). */
+bool sf_wx_is_snow(int code);
+/* The weather page's precipitation chip says SNOW: it is snowing now, or today's weather is
+   snow (`today_code` -1 when unknown). Freezing rain and drizzle stay RAIN. */
+bool sf_wx_snow_today(int now_code, int today_code);
 /* Minutes from sunrise to sunset ("07:12", "16:46"); -1 on bad input. */
 int sf_wx_daylight_minutes(const char *sunrise, const char *sunset);

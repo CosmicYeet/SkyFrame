@@ -56,6 +56,11 @@ int main(void) {
            !strcmp(sf_wx_uv_word(11), "Extreme") && !strcmp(sf_wx_uv_word(-1), ""));
     assert(sf_wx_daylight_minutes("07:12", "16:46") == 574);
     assert(sf_wx_daylight_minutes("", "16:46") == -1 && sf_wx_daylight_minutes("18:00", "06:00") == -1);
+    /* Snow or rain. */
+    assert(sf_wx_is_snow(71) && sf_wx_is_snow(75) && sf_wx_is_snow(77) && sf_wx_is_snow(85) && sf_wx_is_snow(86));
+    assert(!sf_wx_is_snow(61) && !sf_wx_is_snow(66) && !sf_wx_is_snow(80) && !sf_wx_is_snow(3) && !sf_wx_is_snow(-1));
+    assert(sf_wx_snow_today(73, 3) && sf_wx_snow_today(3, 85) && sf_wx_snow_today(73, -1));
+    assert(!sf_wx_snow_today(61, 63) && !sf_wx_snow_today(-1, -1) && !sf_wx_snow_today(66, 67));
     puts("forecast helper tests passed");
     return 0;
 }

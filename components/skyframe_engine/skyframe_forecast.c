@@ -65,6 +65,8 @@ const char *sf_wx_uv_word(float uv) {
     if (uv < 10.5f) return "Very high";
     return "Extreme";
 }
+bool sf_wx_is_snow(int code) { return (code >= 71 && code <= 77) || code == 85 || code == 86; }
+bool sf_wx_snow_today(int now_code, int today_code) { return sf_wx_is_snow(now_code) || sf_wx_is_snow(today_code); }
 int sf_wx_daylight_minutes(const char *rise, const char *set) {
     int h1, m1, h2, m2;
     if (!rise || !set || sscanf(rise, "%d:%d", &h1, &m1) != 2 || sscanf(set, "%d:%d", &h2, &m2) != 2) return -1;
