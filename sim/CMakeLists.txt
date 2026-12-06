@@ -57,6 +57,7 @@ add_executable(skyframe_sim
   ${ROOT}/components/skyframe_net/skyframe_routes.c
   ${ROOT}/components/skyframe_net/skyframe_weather.c
   ${ROOT}/components/skyframe_ui/skyframe_ui.c
+  ${ROOT}/components/skyframe_ui/sf_draw_arc.c
   ${ROOT}/components/skyframe_screens/skyframe_screens.c
   ${ROOT}/components/skyframe_screens/skyframe_photos.c
   ${ROOT}/components/skyframe_screens/skyframe_image.c

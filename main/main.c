@@ -2617,6 +2617,7 @@ void app_main(void) {
     sf_sd_start(SD_Card);
     if(!SD_Card) ESP_LOGW(TAG,"No microSD card detected; slideshow and offline plane photos unavailable");
     LVGL_Init();
+    sf_draw_arc_install();   /* before anything draws an arc */
 
     skyframe_ui_init(lv_scr_act());
     sf_screens_init(lv_scr_act());

@@ -38,6 +38,9 @@ typedef struct {
 } skyframe_aircraft_t;
 
 /* Call after Waveshare's display/LVGL initialization, while holding its LVGL lock. */
+/* Draws arcs with sf_draw_arc.c (LVGL 8.2's arc with its crash on wide arcs fixed). Call once
+   after the display is registered. */
+void sf_draw_arc_install(void);
 void skyframe_ui_init(lv_obj_t *parent);
 
 /* Called only from the LVGL/UI task, or while the board's LVGL lock is held. */

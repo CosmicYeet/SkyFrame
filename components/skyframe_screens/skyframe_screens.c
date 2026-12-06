@@ -692,8 +692,9 @@ void sf_weather_set_clock(const char *text){
 #define FC_W 340                        /* the column of cards */
 #define FC_CELL 54                      /* one hour */
 #define FC_RAIN lv_color_hex(0x6EB6FF)
-#define FC_PULL_CLOSE 100               /* let go pulled down this far: closes */
-#define FC_PULL_FLICK 24                /* or this far, moving down quickly */
+#define FC_PULL_CLOSE 60                /* let go pulled down this far: closes */
+#define FC_PULL_FLICK 16                /* or this far, moving down */
+#define FC_STILL_MS 250                 /* no movement this long before letting go: not a flick */
 static lv_obj_t *fc_page,*fc_col;
 static wx_icon_t *fc_icons;             /* SF_FORECAST_HOURS + SF_FORECAST_DAYS (PSRAM, while open) */
 static lv_point_t fc_curve[SF_FORECAST_HOURS];
@@ -724,7 +725,7 @@ static void fc_scrolled(lv_event_t *e){
     if(fc_pull>0&&lv_obj_get_scroll_y(col)!=0)lv_obj_scroll_to_y(col,0,LV_ANIM_OFF);
 }
 static uint32_t fc_last_at;
-static float fc_speed;                               /* px per ms, down, smoothed */
+static float fc_speed;                               /* px per ms, down */
 static void fc_pull_track(lv_event_code_t code){
     if(!fc_page||!fc_col||fc_leaving)return;
     lv_indev_t *in=lv_indev_get_act();
@@ -754,17 +755,18 @@ static void fc_pull_track(lv_event_code_t code){
             lv_obj_scroll_to_y(fc_col,0,LV_ANIM_OFF);    /* the cards stay put while the page moves */
         }
         lv_obj_set_y(fc_page,fc_pull);
+        /* Speed from one movement to the next. On the device a frame of this page takes
+           100 ms or more, so moves come that far apart: only a real pause counts as still. */
         uint32_t dt=lv_tick_elaps(fc_last_at);
-        if(dt>0){
-            float v=(float)(fc_pull-fc_last_pull)/(float)dt;
-            fc_speed=fc_speed*0.5f+v*0.5f;
+        if(dt>0&&LV_ABS(fc_pull-fc_last_pull)>=2){
+            fc_speed=(float)(fc_pull-fc_last_pull)/(float)dt;   /* the latest movement's */
             fc_last_pull=fc_pull;fc_last_at=lv_tick_get();
         }
         break;
     }
     case LV_EVENT_RELEASED: case LV_EVENT_PRESS_LOST:
-        if(lv_tick_elaps(fc_last_at)>80)fc_speed=0;      /* held still before letting go */
-        if(fc_pull>=FC_PULL_CLOSE||(fc_pull>=FC_PULL_FLICK&&fc_speed>0.4f))fc_slide(true);
+        if(lv_tick_elaps(fc_last_at)>FC_STILL_MS)fc_speed=0;   /* held still before letting go */
+        if(fc_pull>=FC_PULL_CLOSE||(fc_pull>=FC_PULL_FLICK&&fc_speed>=0.1f))fc_slide(true);   /* as quick as the swipe up needs */
         else if(lv_obj_get_y(fc_page)!=0)fc_slide(false);
         fc_pull=0;
         break;
