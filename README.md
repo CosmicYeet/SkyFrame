@@ -240,38 +240,33 @@ Saved Wi-Fi names show as `<Wi-Fi>` in both, and SkyFrame doesn't log people's n
 
 ## Test mode
 
-Hold any screen for 5 s to open settings, then hold the settings screen's background for another 5 s. Test mode shows the SkyFrame version and build, and has three tabs: **Previews** (features without waiting for the real event; they change and save nothing), **System** (live numbers, grouped as memory, network, storage, running and software) and **Device** (buttons that really act; the two that can't be undone are set apart in red). It stays on the tab you used last.
+Hold any screen for 5 s to open settings, then hold the settings screen's background for another 5 s. Test mode shows the SkyFrame version and build, and has three tabs: **Device** (actions that really happen, each with its status under it; the two that can't be undone are set apart in red), **System** (live numbers) and **Previews** (what otherwise only shows when something happens; previews change and save nothing). It opens on Device, then stays on the tab you used last.
 
 <details>
 <summary><b>Tests and system information</b></summary>
 
 | Test | What it does | Length |
 |---|---|---|
+| **Device tab** | | |
+| Check for updates | Checks for a newer version now and installs it; its status shows the result or the progress | |
+| Copy all-time log to card | Copies the all-time log to the microSD card now; its status shows the count and the last copy | |
+| Write test log lines | Logs one information, warning and error line, to check the [log page](#the-log) and the USB serial port | |
+| Reset all-time stats | Deletes the all-time log, after a confirmation (the card's copy is kept, renamed) | |
+| Restart SkyFrame | Restarts SkyFrame | |
 | **Previews tab** | | |
-| Owner's birthday | The owner's special birthday screen | 30 s |
-| Family birthday | The upcoming birthdays from `birthdays.txt`, in date order (**Next birthday** steps through them) | 30 s |
-| Sample traffic | A 737 squawking 7700, Air Force One, a C-17 and a medevac helicopter; tap them | 60 s |
-| Night mode | The overnight glow; tap to brighten | 90 s |
-| Screen tour | Every screen for 8 s each | about 50 s |
-| USB transfer / Wi-Fi problem | Those screens | 10–15 s |
-| Today's sky | A sample day, with a 747-8F as the rarest aircraft | 20 s |
-| Startup | The startup screen, as at power-on | 7 s |
-| Satellite radar | The radar over the satellite picture, without changing the setting | 30 s |
-| Radar ranges | The 1, 5 and 10 mile presets, 10 s each, without changing the setting | 30 s |
 | Weather alert | A sample Severe Thunderstorm Warning and Flood Watch; tap or swipe the card | 45 s |
 | Sighting alert | An Air Force One banner over the weather; tap it for the radar | 25 s |
 | Overhead now | A sample "Overhead now" card | 12 s |
 | Space station | A sample "ISS in 5 minutes" card (the **System** tab shows the real next pass) | 15 s |
-| All-time log / Milestone | The all-time log with sample numbers, as itself and as a milestone | 25 s |
-| Forecast | The forecast page (the real one, or a sample week before the first weather) | 60 s |
-| **Device tab** | | |
-| Check for updates | Checks for a newer version now and installs it; the button shows the result or the progress | |
-| Copy log to card | Copies the all-time log to the microSD card now | |
-| Reset all-time stats | Deletes the all-time log, after a confirmation (the card's copy is kept, renamed) | |
-| Write test log lines | Logs one information, warning and error line, to check the [log page](#the-log) and the USB serial port | |
-| Restart | Restarts SkyFrame | |
+| Sample traffic | A 737 squawking 7700, Air Force One, a C-17 and a medevac helicopter; tap them | 60 s |
+| Milestone | The all-time log's milestone, with sample numbers | 25 s |
+| Owner's birthday | The owner's special birthday screen | 30 s |
+| Family birthday | The upcoming birthdays from `birthdays.txt`, in date order (**Next birthday** steps through them) | 30 s |
+| Night mode | The overnight glow; tap to brighten | 90 s |
+| Startup | The startup screen, as at power-on | 7 s |
+| USB transfer / Wi-Fi problem | Those screens | 10–15 s |
 
-The **System** tab shows CPU load per core, free memory, chip temperature, battery voltage, microSD space, Wi-Fi signal and channel, IP address, uptime, start count, the reason for the last restart, the last saved crash, the update status, the all-time log's size and last card copy, the log's size with its error and warning counts, and whether the USB serial port is open. Tap the yellow **TEST** banner to stop a test early.
+The **System** tab shows its numbers as chips: CPU load per core, free and lowest internal RAM, the largest free block, free PSRAM, chip temperature, Wi-Fi signal, time running, times started, free card space and the log's error and warning counts (gold or red when worth a look). Under them: the web address and IP, the USB serial port, the reason for the last restart, the last saved crash, the next visible space station pass, and the battery voltage when there is a battery. Tap the yellow **TEST** banner to stop a test early.
 
 The serial log adds a line every 30 s with CPU load, free memory and frame timing (frames per second, drawing time per frame), and every 5 minutes the stack each task has left: useful for comparing builds on the device.
 

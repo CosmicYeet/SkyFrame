@@ -8,6 +8,7 @@
 #include "esp_http_client.h"
 #include "esp_https_ota.h"
 #include "esp_log.h"
+#include "skyframe_ramwatch.h"
 #include "esp_timer.h"
 #include "esp_ota_ops.h"
 #include "freertos/FreeRTOS.h"
@@ -105,6 +106,7 @@ static void install(const sf_update_manifest_t *m)
        lock for the whole download; traffic polls wait (or skip one update). */
     if (!sf_net_lock(60000)) { set_status(SF_UPDATE_FAILED, 0, "Busy; will try again later"); return; }
     set_status(SF_UPDATE_DOWNLOADING, 0, "Installing v%s...", m->version);
+    sf_busy_begin(SF_BUSY_UPDATE);
     /* GitHub answers with a redirect to a long signed address: big header buffers. */
     esp_http_client_config_t http = {
         .url = m->url, .crt_bundle_attach = esp_crt_bundle_attach, .timeout_ms = 20000,
@@ -136,6 +138,7 @@ static void install(const sf_update_manifest_t *m)
     /* finish: checks the image and its signature, then makes it the one to boot */
     if (e == ESP_OK) e = esp_https_ota_finish(h);
     else if (h) esp_https_ota_abort(h);
+    sf_busy_end(SF_BUSY_UPDATE);
     sf_net_unlock();
     if (e != ESP_OK) {
         ESP_LOGW(TAG, "Update to %s failed: %s", m->version, esp_err_to_name(e));

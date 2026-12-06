@@ -79,10 +79,9 @@ void sf_screens_set_birthday_dismiss_cb(void (*cb)(void));
 /* Test mode: opened by holding the settings screen for 5 s. */
 typedef enum {
     SF_TEST_OWNER_BIRTHDAY, SF_TEST_FAMILY_BIRTHDAY, SF_TEST_TRAFFIC, SF_TEST_NIGHT,
-    SF_TEST_TOUR, SF_TEST_USB, SF_TEST_WIFI, SF_TEST_WX_ALERT, SF_TEST_SIGHTING, SF_TEST_TODAY,
-    SF_TEST_OVERHEAD, SF_TEST_ISS, SF_TEST_SPLASH, SF_TEST_SATELLITE, SF_TEST_RANGES,
-    SF_TEST_ALLTIME, SF_TEST_MILESTONE,   /* the all-time log with sample numbers */
-    SF_TEST_FORECAST,     /* the forecast page (the real one, or a sample week) */
+    SF_TEST_USB, SF_TEST_WIFI, SF_TEST_WX_ALERT, SF_TEST_SIGHTING,
+    SF_TEST_OVERHEAD, SF_TEST_ISS, SF_TEST_SPLASH,
+    SF_TEST_MILESTONE,    /* the all-time log as a milestone, with sample numbers */
     SF_TEST_UPDATE,   /* "Check for updates": not a timed test */
     SF_TEST_BACKUP,   /* "Copy log to card": not a timed test either */
     SF_TEST_LIFE_RESET,   /* "Reset all-time stats", sent only once its confirmation is accepted */
@@ -117,6 +116,8 @@ typedef struct {
     char lifecount[64];            /* for the reset's confirmation: "12,408 sightings of 6,912 aircraft" */
     char lifereset[48];            /* how a reset went: "All-time stats reset" ("" before one) */
     char log[64];                  /* the log page's copy: "48 KB  *  2 errors, 5 warnings" */
+    bool log_kept;                 /* the log is kept (it has its memory) */
+    uint32_t log_errors, log_warnings;
     char usb_serial[40];           /* the log on USB: "Open in a terminal", "No computer" */
 } sf_system_stats_t;
 void sf_test_menu_set_stats(const sf_system_stats_t *stats);
@@ -246,6 +247,7 @@ bool sf_transition_begin(sf_transition_t kind);   /* false: none started (switch
 /* Where the old screen is copied from: the panel's frame buffer (480x480 RGB565). */
 void sf_screens_set_frame_source(const void *(*frame)(void));
 bool sf_transition_ready(void);
+bool sf_transition_running(void);   /* covering or revealing (for the RAM watch) */
 bool sf_transition_busy(void);
 void sf_transition_reveal(void);
 void sf_transition_abort(void);                    /* e.g. a full-screen notice came up */

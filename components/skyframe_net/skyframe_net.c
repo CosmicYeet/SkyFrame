@@ -5,6 +5,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "skyframe_ramwatch.h"
 #include "esp_timer.h"
 #include "cJSON.h"
 #include "freertos/FreeRTOS.h"
@@ -45,6 +46,7 @@ static portMUX_TYPE fetch_lock_init=portMUX_INITIALIZER_UNLOCKED;
 static StaticSemaphore_t fetch_lock_buf;
 static SemaphoreHandle_t fetch_lock;
 static esp_err_t fetch_locked(const char *url,size_t max_payload,reply_t *reply,bool quiet_404);
+static esp_err_t fetch_watched(const char *url,size_t max_payload,reply_t *reply,bool quiet_404);
 static esp_err_t fetch_ex(const char *url,size_t max_payload,reply_t *reply,bool quiet_404){
  memset(reply,0,sizeof(*reply));
  taskENTER_CRITICAL(&fetch_lock_init);
@@ -71,7 +73,15 @@ static cJSON *json_parse(const char *text,size_t len){
  if(!hooked){cJSON_Hooks h={.malloc_fn=json_alloc,.free_fn=free};cJSON_InitHooks(&h);hooked=true;}
  return cJSON_ParseWithLength(text,len);
 }
+/* The download, flagged for the RAM watch. */
 static esp_err_t fetch_locked(const char *url,size_t max_payload,reply_t *reply,bool quiet_404){
+ sf_busy_https_url(url);
+ sf_busy_begin(SF_BUSY_HTTPS);
+ esp_err_t rc=fetch_watched(url,max_payload,reply,quiet_404);
+ sf_busy_end(SF_BUSY_HTTPS);
+ return rc;
+}
+static esp_err_t fetch_watched(const char *url,size_t max_payload,reply_t *reply,bool quiet_404){
  /* Payload buffer in PSRAM (internal RAM is for Wi-Fi and TLS), sized for a typical reply and
     grown as data arrives: a fixed max_payload block every 20 s churned PSRAM for weeks. */
  size_t start=max_payload<REPLY_START?max_payload:REPLY_START;

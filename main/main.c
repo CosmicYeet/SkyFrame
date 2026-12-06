@@ -41,6 +41,7 @@
 #include "skyframe_controller.h"
 #include "skyframe_net.h"
 #include "skyframe_ui.h"
+#include "skyframe_ramwatch.h"
 #include "skyframe_screens.h"
 #include "skyframe_photoplayer.h"
 #include "skyframe_jpeg.h"
@@ -77,8 +78,6 @@
 #define BRIGHT_NIGHT 8                /* night hours: soft glow, easy on the eyes */
 #define BRIGHT_WAKE 50                /* touched during the night hours */
 #define WAKE_MS 60000U                /* ...stays on until a minute without touches */
-#define RANGE_STEP_MS 10000U            /* test mode radar ranges: per preset */
-#define TOUR_STEP_MS 8000U             /* test mode screen tour: per screen */
 #define VERSE_POLL_MS (3U*3600000U)    /* verse of the day: refresh every 3 hours */
 #define VERSE_RETRY_MS 600000U
 #define BIRTHDAY_SECONDS 20
@@ -120,7 +119,6 @@ static QueueHandle_t info_requests;
    Wi-Fi and TLS); until then an empty one, in flash. */
 static const sf_weather_t no_weather;
 static const sf_weather_t *last_weather=&no_weather;
-static bool forecast_test_opened;        /* test mode > Forecast: the page was opened */
 static info_cache_entry_t *info_cache;   /* ROUTE_CACHE_SLOTS entries in PSRAM */
 static unsigned info_cache_next;
 static uint32_t last_motion_ms;
@@ -137,14 +135,11 @@ static bool send_message(const app_msg_t *msg) {
     return false;
 }
 
-/* The radar radius in use: the setting (settings page or a pull-down preset), or the radar
-   range test's preset. A change takes effect at once (apply_radar_range). */
-static volatile unsigned range_test_miles;       /* 0: no test */
+/* The radar radius in use: the setting (settings page or a pull-down preset). A change takes
+   effect at once (apply_radar_range). */
 static volatile bool air_refetch;                /* fetch traffic now (the radius changed) */
-static unsigned radar_miles(void) { return range_test_miles?range_test_miles:cfg.display_miles; }
-static unsigned activation_miles(void) {
-    return range_test_miles?sf_radar_preset_activation(range_test_miles):cfg.activation_miles;
-}
+static unsigned radar_miles(void) { return cfg.display_miles; }
+static unsigned activation_miles(void) { return cfg.activation_miles; }
 
 /* Satellite radar: the picture of the area at the radar's scale, fetched while it's wanted
    (the pull-down switch or its test) and again when the radius changes. */
@@ -529,7 +524,6 @@ static volatile bool life_keeping;
 static bool life_keep_wanted;
 static int life_keep_result;
 static void with_commas(uint32_t v, char *out, size_t cap);
-static void show_sample_today(void);
 static void show_sample_sighting(void);
 static bool sample_banner;              /* the sighting banner up is a test sample */
 static bool dismissed_in_test;          /* a real birthday was "dismissed" during a test (not saved) */
@@ -682,81 +676,16 @@ static void clear_preview_birthdays(void) {
     update_optional_screens();
     birthdays_refresh();              /* bring back today's real reminders, if any */
 }
-/* Test mode > Forecast: the real forecast when there is one, else made-up weather for a
-   week (the page needs the hours and days that only a fetch brings). */
-static bool sample_weather_shown;
-static bool local_time(struct tm *out);
-static bool local_tm(time_t t, struct tm *out);
-static void show_forecast_test(void) {
-    if(last_weather->valid && last_weather->day_count && last_weather->hour_count) return;   /* the real one */
-    sf_weather_t *w=heap_caps_calloc(1,sizeof(*w),MALLOC_CAP_SPIRAM);
-    if(!w) return;
-    struct tm lt;
-    bool known=local_time(&lt);
-    int hour=known?lt.tm_hour:10;
-    w->valid=true; w->temp_f=48; w->feels_f=44; w->high_f=58; w->low_f=41; w->weather_code=2; w->is_day=true;
-    w->humidity=62; w->wind_mph=9; w->wind_dir_deg=300; w->precip_chance=40;
-    snprintf(w->sunrise,sizeof(w->sunrise),"07:11"); snprintf(w->sunset,sizeof(w->sunset),"16:43");
-    snprintf(w->observation_time,sizeof(w->observation_time),"2026-12-06T%02d:00",hour);
-    static const int codes[24]={2,2,3,3,61,61,63,61,3,2,1,0,0,0,1,2,2,3,3,3,2,1,1,0};
-    for(int i=0;i<SF_FORECAST_HOURS;i++) {
-        sf_weather_hour_t *h=&w->hours[i];
-        int hh=(hour+1+i)%24;
-        if(known) {   /* dated like a real forecast: from the next hour on */
-            time_t at=time(NULL)+(time_t)(i+1)*3600;
-            struct tm ht;
-            if(local_tm(at,&ht)) strftime(h->time,sizeof(h->time),"%Y-%m-%dT%H:00",&ht);
-        } else snprintf(h->time,sizeof(h->time),"2026-12-06T%02u:00",(unsigned)hh%24u);
-        h->temp_f=48.f+8.f*sinf((float)(hh-9)*0.2618f);
-        h->weather_code=codes[i]; h->is_day=hh>=7 && hh<17;
-        h->precip_chance=codes[i]>=61?70+i:codes[i]==3?20:0;
-        h->valid=true;
-        if(i<SF_WEATHER_HOURS) {
-            snprintf(w->hourly[i].time,sizeof(w->hourly[i].time),"%s",strchr(h->time,'T')?strchr(h->time,'T')+1:h->time);
-            w->hourly[i].temp_f=h->temp_f; w->hourly[i].weather_code=h->weather_code;
-            w->hourly[i].is_day=h->is_day; w->hourly[i].precip_chance=h->precip_chance; w->hourly[i].valid=true;
-        }
-    }
-    w->hour_count=SF_FORECAST_HOURS;
-    static const int dcodes[7]={2,63,0,3,61,71,1};
-    static const float his[7]={58,62,52,53,47,36,44}, los[7]={41,35,33,42,40,28,30};
-    for(int i=0;i<SF_FORECAST_DAYS;i++) {
-        sf_weather_day_t *d=&w->days[i];
-        if(known) {
-            time_t at=time(NULL)+(time_t)i*86400;
-            struct tm dt;
-            if(local_tm(at,&dt)) strftime(d->date,sizeof(d->date),"%Y-%m-%d",&dt);
-        } else snprintf(d->date,sizeof(d->date),"2026-12-%02d",6+i);
-        d->high_f=his[i]; d->low_f=los[i]; d->weather_code=dcodes[i];
-        d->precip_chance=dcodes[i]>=61?80:dcodes[i]==3?20:5;
-        d->precip_in=dcodes[i]>=61?0.42f:0.f; d->gust_mph=18.f+3.f*i; d->uv_max=2.f+0.3f*i;
-        snprintf(d->sunrise,sizeof(d->sunrise),"07:%02d",11+i/2); snprintf(d->sunset,sizeof(d->sunset),"16:43");
-        d->valid=true;
-    }
-    w->day_count=SF_FORECAST_DAYS;
-    sf_weather_update(w);
-    sample_weather_shown=true;
-    free(w);
-}
 static void end_test(void) {         /* back to the test menu */
-    /* Over first: the restores below (refresh_today...) skip their work while it runs. */
+    /* Over first: the restores below (refresh_alltime...) skip their work while it runs. */
     sf_test_action_t was=test_running;
     test_running=TEST_NONE;
     bool birthday_test=was==SF_TEST_OWNER_BIRTHDAY||was==SF_TEST_FAMILY_BIRTHDAY;
     /* Put back what the previews replaced. */
     if(sample_banner) { sample_banner=false; sf_sighting_show(NULL); }
     if(was==SF_TEST_SPLASH) sf_splash_hide();
-    if(was==SF_TEST_TODAY) refresh_today();
-    if(was==SF_TEST_ALLTIME || was==SF_TEST_MILESTONE) refresh_alltime(LIFE_WHY_NONE,0);
+    if(was==SF_TEST_MILESTONE) refresh_alltime(LIFE_WHY_NONE,0);
     if(was==SF_TEST_WX_ALERT) { wx_alerts_changed=true; sf_weather_close_alert(); }
-    if(was==SF_TEST_FORECAST) {
-        sf_weather_forecast_close();
-        if(sample_weather_shown) {
-            sample_weather_shown=false;
-            if(last_weather->valid) sf_weather_update(last_weather);
-            else sf_weather_clear();   /* no real weather yet: don't leave the sample up */
-        }
-    }
     clear_preview_birthdays();
     /* Real lists that arrived during a birthday test were set aside, and a real birthday
        "dismissed" during any test was only hidden: reload today's. */
@@ -797,29 +726,22 @@ static void test_action(sf_test_action_t a) {
     if(a==SF_TEST_OVERHEAD) show_sample_overhead();
     if(a==SF_TEST_ISS) show_sample_iss();
     if(a==SF_TEST_SPLASH) start_splash();
-    if(a==SF_TEST_TODAY) show_sample_today();
-    if(a==SF_TEST_ALLTIME || a==SF_TEST_MILESTONE) show_sample_alltime(a==SF_TEST_MILESTONE);
+    if(a==SF_TEST_MILESTONE) show_sample_alltime(true);
     if(a==SF_TEST_WX_ALERT) wx_alerts_changed=true;
-    if(a==SF_TEST_FORECAST) { show_forecast_test(); forecast_test_opened=false; }
 }
 static uint32_t test_length_ms(sf_test_action_t a) {
     switch(a) {
     case SF_TEST_OWNER_BIRTHDAY: case SF_TEST_FAMILY_BIRTHDAY: return 30000;
     case SF_TEST_TRAFFIC: return 60000;
     case SF_TEST_NIGHT: return 90000;
-    case SF_TEST_TOUR: return 7*TOUR_STEP_MS;
     case SF_TEST_USB: return 10000;
     case SF_TEST_WIFI: return 15000;
     case SF_TEST_WX_ALERT: return 45000;
-    case SF_TEST_FORECAST: return 60000;
     case SF_TEST_SIGHTING: return 25000;
-    case SF_TEST_TODAY: return 20000;
-    case SF_TEST_ALLTIME: case SF_TEST_MILESTONE: return 25000;
+    case SF_TEST_MILESTONE: return 25000;
     case SF_TEST_OVERHEAD: return 12000;
     case SF_TEST_ISS: return 15000;
     case SF_TEST_SPLASH: return 7000;
-    case SF_TEST_SATELLITE: return 30000;
-    case SF_TEST_RANGES: return 3*RANGE_STEP_MS;
     default: return 0;
     }
 }
@@ -1012,6 +934,7 @@ static void system_stats(uint32_t t, sf_system_stats_t *s) {
     snprintf(s->crash,sizeof(s->crash),"%s",crash_text);
     sf_log_stats_t ls;
     sf_log_stats(&ls);
+    s->log_kept=ls.running; s->log_errors=ls.errors; s->log_warnings=ls.warnings;
     if(ls.running)
         snprintf(s->log,sizeof(s->log),"%lu KB  \xE2\x80\xA2  %lu error%s, %lu warning%s",(unsigned long)((ls.kept+1023)/1024),
                  (unsigned long)ls.errors,ls.errors==1?"":"s",(unsigned long)ls.warnings,ls.warnings==1?"":"s");
@@ -1042,6 +965,14 @@ static void system_stats(uint32_t t, sf_system_stats_t *s) {
     else snprintf(s->lifereset,sizeof(s->lifereset),"%s",life_reset_status);
 }
 
+/* Internal RAM watch: each new low point, with what was on screen (see skyframe_ramwatch.h). */
+static void ram_watch(void) {
+    static const char *const names[SF_SCREEN_COUNT]={"radar","weather","photos","verse","birthday","today","lifetime"};
+    char where[64];
+    snprintf(where,sizeof(where),"%s%s%s%s",(unsigned)active_screen<SF_SCREEN_COUNT?names[active_screen]:"?",
+             sf_weather_forecast_is_open()?" + forecast":"",test_mode?" + test mode":"",setup_mode?" + setup":"");
+    sf_ramwatch_check(where);
+}
 /* Runs the menu / current test. True when the test decides which screen shows. */
 static bool test_tick(uint32_t t, sf_screen_t *forced) {
     if(!test_mode) { sf_test_menu_show(false); return false; }
@@ -1073,48 +1004,18 @@ static bool test_tick(uint32_t t, sf_screen_t *forced) {
     case SF_TEST_TRAFFIC:
         sf_test_badge("TEST  \xE2\x80\xA2  tap a plane");
         *forced=SF_SCREEN_RADAR; return true;
-    case SF_TEST_TOUR: {
-        sf_screen_t tour[7]; int n=0;
-        tour[n++]=SF_SCREEN_RADAR; tour[n++]=SF_SCREEN_WEATHER;
-        if(today && today->planes) tour[n++]=SF_SCREEN_TODAY;
-        if(life && life->sightings) tour[n++]=SF_SCREEN_LIFETIME;
-        if(verse_ready) tour[n++]=SF_SCREEN_VERSE;
-        tour[n++]=SF_SCREEN_PHOTOS;
-        if(birthdays.count) tour[n++]=SF_SCREEN_BIRTHDAY;
-        int i=(int)(elapsed/TOUR_STEP_MS);
-        if(i>=n) { end_test(); return false; }
-        sf_test_badge("TEST  \xE2\x80\xA2  screen tour");
-        *forced=tour[i]; return true;
-    }
     case SF_TEST_NIGHT: sf_test_badge("TEST  \xE2\x80\xA2  tap to brighten"); return false;
     case SF_TEST_USB:   sf_test_badge("TEST  \xE2\x80\xA2  USB screen"); return false;
     case SF_TEST_WIFI:  sf_test_badge("TEST  \xE2\x80\xA2  Wi-Fi screen"); return false;
     case SF_TEST_WX_ALERT:
         sf_test_badge("TEST  \xE2\x80\xA2  tap or swipe the alert");
         *forced=SF_SCREEN_WEATHER; return true;
-    case SF_TEST_FORECAST:   /* opens once the weather page is up; Done or a pull closes it */
-        sf_test_badge(sample_weather_shown?"TEST  \xE2\x80\xA2  sample forecast":"TEST  \xE2\x80\xA2  forecast");
-        if(active_screen==SF_SCREEN_WEATHER && !forecast_test_opened) { forecast_test_opened=true; sf_weather_forecast_open(); }
-        *forced=SF_SCREEN_WEATHER; return true;
     case SF_TEST_SIGHTING:   /* over another screen, as it would be */
         sf_test_badge("TEST  \xE2\x80\xA2  sighting alert");
         *forced=SF_SCREEN_WEATHER; return true;
-    case SF_TEST_TODAY:
-        sf_test_badge("TEST  \xE2\x80\xA2  sample day");
-        *forced=SF_SCREEN_TODAY; return true;
-    case SF_TEST_ALLTIME: case SF_TEST_MILESTONE:   /* sample numbers: the real log is untouched */
-        sf_test_badge(test_running==SF_TEST_MILESTONE?"TEST  \xE2\x80\xA2  sample milestone":"TEST  \xE2\x80\xA2  sample log");
+    case SF_TEST_MILESTONE:   /* sample numbers: the real log is untouched */
+        sf_test_badge("TEST  \xE2\x80\xA2  sample milestone");
         *forced=SF_SCREEN_LIFETIME; return true;
-    case SF_TEST_RANGES: {
-        int i=(int)(elapsed/RANGE_STEP_MS); if(i>2) i=2;
-        range_test_miles=sf_radar_preset_miles[i];
-        char b[48]; snprintf(b,sizeof(b),"TEST  \xE2\x80\xA2  %u mi radar",range_test_miles);
-        sf_test_badge(b);
-        *forced=SF_SCREEN_RADAR; return true;
-    }
-    case SF_TEST_SATELLITE:
-        sf_test_badge(skyframe_ui_has_satellite_image()?"TEST  \xE2\x80\xA2  satellite radar":"TEST  \xE2\x80\xA2  loading satellite picture");
-        *forced=SF_SCREEN_RADAR; return true;
     case SF_TEST_OVERHEAD:
         sf_test_badge("TEST  \xE2\x80\xA2  overhead now");
         *forced=SF_SCREEN_WEATHER; return true;
@@ -1669,7 +1570,6 @@ static void pick_who(const sf_today_pick_t *p, char *out, size_t cap) {
 static void refresh_today(void) {
     if(!today) return;
     sf_schedule_set_today(&ctrl.scheduler,today->planes?cfg.today_seconds:0);
-    if(test_is(SF_TEST_TODAY)) return;   /* the sample stays until the test ends */
     static const char *const wd[]={"Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"};
     static const char *const mon[]={"January","February","March","April","May","June","July","August",
                                     "September","October","November","December"};
@@ -1717,18 +1617,6 @@ static void tick_today(uint32_t t) {
     int day=local_ymd(&lt);
     if(today->day && today->day!=day) { sf_today_reset(today,day); refresh_today(); }
     else if(lt.tm_hour!=today_hour) refresh_today();
-}
-static void show_sample_today(void) {
-    static const uint16_t hours[24]={0,0,0,0,0,1,4,9,12,10,8,9,11,10,9,12,14,13,9,6,4,3,1,0};
-    struct tm lt;
-    sf_today_view_t v={.date="Sample day",.planes=155,.now_hour=local_time(&lt)?lt.tm_hour:16,
-        .highest="41,000 ft",.highest_who="DAL1432  A321",.closest="0.6 mi",.closest_who="N512SP  C172",
-        .fastest="583 mph",.fastest_who="UPS2961  B763",.rarest="Boeing 747-8F  \xE2\x80\xA2  CLX4421",
-        .special="1 VIP  \xE2\x80\xA2  2 military",.special_who="SAM44 (C32), RCH451 (C17), CONVOY12 (C130)",
-        .hero_tag="RAREST TODAY",.hero_name="Boeing 747-8F",.hero_who="CLX4421"};
-    memcpy(v.per_hour,hours,sizeof(hours));
-    sf_today_set(&v);
-    request_today_photo("B748");
 }
 
 /* ---- Lifetime log ----------------------------------------------------------------
@@ -2146,6 +2034,7 @@ static void life_keep_tick(void) {
 }
 static void life_backup_task(void *arg) {
     (void)arg;
+    sf_busy_begin(SF_BUSY_CARD);
     uint32_t t0=now_ms();
     sf_lifetime_sort_entries(life_backup.entries,life_backup.count);
     life_backup.ok=false; life_backup.error="Couldn't write to the card";   /* unless a reason is found */
@@ -2158,6 +2047,7 @@ static void life_backup_task(void *arg) {
     }
     life_backup.took_ms=now_ms()-t0;
     life_backup.stack_left=(unsigned)uxTaskGetStackHighWaterMark(NULL);   /* the deepest it went (bytes) */
+    sf_busy_end(SF_BUSY_CARD);
     life_backup.done=true;
     vTaskDelete(NULL);
 }
@@ -2278,7 +2168,7 @@ static void life_pick_who(const sf_life_pick_t *p, char *out, size_t cap) {
     snprintf(out,cap,"%s%s%s",p->who,p->type[0]?"  ":"",p->type);
 }
 static void refresh_alltime(life_why_t why, uint32_t milestone) {
-    if(!life || test_running==SF_TEST_ALLTIME || test_running==SF_TEST_MILESTONE) return;
+    if(!life || test_running==SF_TEST_MILESTONE) return;
     static const char *const heads[]={"ALL-TIME LOG","MILESTONE","NEW #1","WEEKLY RECAP"};
     struct tm lt;
     uint16_t today_day=local_time(&lt)?sf_life_day(lt.tm_year+1900,lt.tm_mon+1,lt.tm_mday):0;
@@ -2591,6 +2481,7 @@ static void lcd_init_task(void *arg) {
 }
 void app_main(void) {
     sf_log_start();   /* the log page's copy of every line, and the previous run's last lines */
+    sf_ramwatch_start();   /* failed allocations: recorded, then logged by the UI loop */
     /* NVS is initialized before Wi-Fi; no personal details built into firmware. */
     ESP_ERROR_CHECK(sf_config_nvs_init());
     sf_update_init(sf_planned_restart);   /* rollback bookkeeping and the crash report, first thing */
@@ -2755,10 +2646,9 @@ void app_main(void) {
         tick_wx_alerts(t);
         tick_today(t);
         tick_lifetime(t);
-        if(!test_is(SF_TEST_RANGES)) range_test_miles=0;
         tick_radar_range();
-        {   /* satellite radar: the switch, or its test */
-            bool sat=(cfg.ui_flags&SF_UI_SATELLITE) || test_is(SF_TEST_SATELLITE);
+        {   /* satellite radar: the switch */
+            bool sat=(cfg.ui_flags&SF_UI_SATELLITE)!=0;
             sat_wanted=sat;
             skyframe_ui_show_satellite(sat);
             if(!sat && sat_loaded_miles && skyframe_ui_has_satellite_image()) {   /* 460 KB: let it go */
@@ -2776,7 +2666,9 @@ void app_main(void) {
         log_resources(t);
         take_birthdays();
         lvgl_render_begin();
+        if(sf_transition_running()) sf_busy_mark(SF_BUSY_TRANSITION);
         lv_timer_handler();
+        ram_watch();
         /* Until the panel's next refresh (the sweep steps on it), or GUI_TICK_MS at most. */
         ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(GUI_TICK_MS));
     }

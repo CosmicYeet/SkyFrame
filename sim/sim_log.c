@@ -2,6 +2,7 @@
    test-mode numbers are real. No previous run (there is no RTC memory) and no USB serial. */
 #include "sim_esp.h"
 #include "skyframe_log.h"
+#include "skyframe_ramwatch.h"
 #include "skyframe_logbuf.h"
 #include "skyframe_sd.h"
 #include <pthread.h>
@@ -57,6 +58,13 @@ void sf_log_set_listener(void *task_handle) { (void)task_handle; }
 const char *sf_log_previous(size_t *len) { if (len) *len = 0; return NULL; }
 void sf_log_set_ended(const char *why) { snprintf(ended, sizeof(ended), "%s", why ? why : ""); }
 const char *sf_log_ended(void) { return ended; }
+/* The RAM watch: nothing to watch on a PC. */
+void sf_ramwatch_start(void) {}
+void sf_busy_begin(sf_busy_t what) { (void)what; }
+void sf_busy_end(sf_busy_t what) { (void)what; }
+void sf_busy_mark(sf_busy_t what) { (void)what; }
+void sf_busy_https_url(const char *url) { (void)url; }
+void sf_ramwatch_check(const char *where) { (void)where; }
 void sf_log_stats(sf_log_stats_t *out) {
     memset(out, 0, sizeof(*out));
     pthread_mutex_lock(&lock);

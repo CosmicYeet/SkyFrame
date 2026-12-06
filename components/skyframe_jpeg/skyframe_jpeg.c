@@ -1,4 +1,5 @@
 #include "skyframe_jpeg.h"
+#include "skyframe_ramwatch.h"
 #include "skyframe_image.h"
 #include "jpeg_decoder.h"
 #include "esp_heap_caps.h"
@@ -14,8 +15,18 @@ static const char *TAG="skyframe_jpeg";
 static const uint8_t scale_div[]={1,2,4,8};
 
 #define JPEG_WORK_BYTES 16384
+static esp_err_t decode_fit(const uint8_t *data,size_t len,uint16_t **out_frame,
+                            unsigned out_w,unsigned out_h,const char *name);
+/* The decode, flagged for the RAM watch. */
 esp_err_t sf_jpeg_decode_fit(const uint8_t *data,size_t len,uint16_t **out_frame,
                              unsigned out_w,unsigned out_h,const char *name){
+ sf_busy_begin(SF_BUSY_JPEG);
+ esp_err_t e=decode_fit(data,len,out_frame,out_w,out_h,name);
+ sf_busy_end(SF_BUSY_JPEG);
+ return e;
+}
+static esp_err_t decode_fit(const uint8_t *data,size_t len,uint16_t **out_frame,
+                            unsigned out_w,unsigned out_h,const char *name){
  if(!data||!len||!out_frame||!out_w||!out_h)return ESP_ERR_INVALID_ARG;
  *out_frame=NULL;
  esp_jpeg_image_cfg_t cfg={.indata=(uint8_t *)data,.indata_size=(uint32_t)len,.out_format=JPEG_IMAGE_FORMAT_RGB565,.out_scale=JPEG_IMAGE_SCALE_0};
