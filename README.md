@@ -68,7 +68,7 @@ On a family member's birthday their photo and age join the rotation all day. The
 <td valign="top">
 
 ### 📊 Today's sky
-A daily summary in the rotation: how many planes passed, a photo of the **rarest aircraft** seen today, the highest, closest and fastest, planes per hour, and any VIP or military flights. It counts every airborne plane within **10 miles**, whatever radius the radar shows, so the numbers stay comparable. Starts over at midnight; tap it for the all-time log.
+A daily summary in the rotation: how many planes passed, a photo of the **rarest aircraft** seen today, the highest, closest and fastest, planes per hour, and any VIP or military flights. It counts every airborne plane within **10 miles**, whatever radius the radar shows, so the numbers stay comparable (tracks with made-up TIS-B addresses are left out, as in the all-time log). Starts over at midnight; tap it for the all-time log.
 
 </td>
 <td valign="top">
@@ -233,7 +233,7 @@ A reset of the all-time log (test mode) renames the card's copy to `alltime-befo
 
 Everything SkyFrame logs still goes to the **UART** port as always. For when that port can't be reached, a copy is kept in memory (the last 192 KB) and shown two more ways:
 
-- **http://skyframe.local/log** on the home Wi-Fi: the log, live, coloured (red errors, yellow warnings), with Pause, Download, Copy, a search box and *Errors and warnings only*. Below it, **how the last run ended** (its last lines, kept through a crash or restart but not a power cut) and **the last crash** saved in flash, with its backtrace and the `addr2line` command that turns it into file and line numbers.
+- **http://skyframe.local/log** on the home Wi-Fi: the log, live, coloured (red errors, yellow warnings), with Pause, Download, Copy, a search box and *Errors and warnings only*. Below it, **how the last run ended** (its last lines, kept through a crash or restart but not a power cut) and **the last crash** saved in flash, with its backtrace and the `addr2line` command that turns it into file and line numbers. It stays until the next crash; **Clear** erases it once you've looked.
 - **A serial port on the native USB port**, next to the drive (*SkyFrame log*). Open it at any speed, for example `idf.py -p COM5 monitor` or PuTTY; each time it is opened it starts from the beginning of the log, then follows live. Nothing typed into it is read.
 
 Saved Wi-Fi names show as `<Wi-Fi>` in both, and SkyFrame doesn't log people's names or photo file names (a photo it can't show is given by its number).

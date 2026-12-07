@@ -58,3 +58,5 @@ bool sf_update_take_news(char *version, size_t vcap, char *notes, size_t ncap)
 }
 void sf_update_record_installed(const char *version, const char *notes) { (void)version; (void)notes; }
 bool sf_update_crash_summary(char *out, size_t cap) { if (cap) out[0] = 0; return false; }
+bool sf_update_crash_clear(void) { return true; }
+bool sf_update_crash_cleared(void) { return false; }

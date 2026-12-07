@@ -935,6 +935,7 @@ static void system_stats(uint32_t t, sf_system_stats_t *s) {
     if(us.state!=SF_UPDATE_IDLE && us.text[0]) snprintf(s->update,sizeof(s->update),"%s",us.text);
     else if(sf_update_pending_verify()) snprintf(s->update,sizeof(s->update),"v%s: new, settling in",sf_update_version());
     else snprintf(s->update,sizeof(s->update),"Checked nightly at %d AM",UPDATE_HOUR);
+    if(sf_update_crash_cleared())crash_text[0]=0;
     snprintf(s->crash,sizeof(s->crash),"%s",crash_text);
     sf_log_stats_t ls;
     sf_log_stats(&ls);

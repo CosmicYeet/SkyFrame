@@ -35,6 +35,7 @@ static const char page_html[] =
 "<section class=card><h2>How the last run ended</h2><p class=sub id=ended></p>"
 "<div class='log short' id=prev data-empty='Nothing kept: SkyFrame was switched on (a power cut clears it).'></div></section>"
 "<section class=card><h2>Last crash</h2><p class=sub id=cs>Looking&hellip;</p><div class='log short' id=crash hidden></div>"
+"<div class=tools id=cx hidden><button class='sm alt' id=clr>Clear</button></div>"
 "<p class=hint id=a2l hidden>To see where it happened: in the ESP-IDF terminal, in the project folder, with the build "
 "of that version, run<br><code id=cmd></code></p></section>"
 "<script>"
@@ -84,9 +85,13 @@ static const char page_html[] =
 "$('prev').scrollTop=1e9}).catch(()=>{});"
 "fetch('/api/log?part=crash',{cache:'no-store'}).then(async r=>{const t=await r.text(),pcs=r.headers.get('X-PCs')||'';"
 "if(!t){$('cs').textContent='None saved.';return}"
-"$('cs').textContent='Saved in flash when it happened (kept until the next crash):';$('crash').hidden=false;$('crash').textContent=t;"
+"$('cs').textContent='Saved in flash when it happened (kept until the next crash, or until cleared):';$('crash').hidden=false;$('crash').textContent=t;$('cx').hidden=false;"
 "if(pcs){$('cmd').textContent='xtensa-esp32s3-elf-addr2line -pfiaC -e build/SkyFrame.elf '+pcs;$('a2l').hidden=false}})"
 ".catch(()=>{$('cs').textContent='Couldn\\u2019t read it.'});"
+"$('clr').onclick=async()=>{if(!confirm('Clear the saved crash? Its details are gone for good.'))return;"
+"try{const r=await fetch('/api/log?part=crash',{method:'POST'});if(!r.ok)throw 0;"
+"$('cs').textContent='None saved.';$('crash').hidden=$('cx').hidden=$('a2l').hidden=true}"
+"catch(_){alert('Couldn\\u2019t clear it. Try again.')}};"
 "poll();setInterval(poll,1000);"
 "</script>";
 
@@ -99,6 +104,20 @@ static esp_err_t log_page(httpd_req_t *r)
     httpd_resp_send_chunk(r, v, HTTPD_RESP_USE_STRLEN);
     httpd_resp_send_chunk(r, page_html, HTTPD_RESP_USE_STRLEN);
     return sf_portal_page_end(r);
+}
+
+/* POST /api/log?part=crash: erases the saved crash (the Clear button). */
+static esp_err_t log_api_post(httpd_req_t *r)
+{
+    if (!sf_portal_own_host(r) || !sf_portal_same_origin(r))
+        return httpd_resp_send_err(r, HTTPD_403_FORBIDDEN, "Use the log page at skyframe.local/log");
+    char q[64] = "", v[16];
+    httpd_req_get_url_query_str(r, q, sizeof(q));
+    if (httpd_query_key_value(q, "part", v, sizeof(v)) != ESP_OK || strcmp(v, "crash"))
+        return httpd_resp_send_err(r, HTTPD_404_NOT_FOUND, "No such part");
+    if (!sf_update_crash_clear()) return httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR, "Couldn't clear it");
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(r, "OK");
 }
 
 /* /api/log?from=N&boot=B: this run's text from position N (from the start if B isn't this
@@ -156,6 +175,7 @@ void sf_log_web_register(httpd_handle_t server)
     const httpd_uri_t uris[] = {
         {.uri = "/log", .method = HTTP_GET, .handler = log_page},
         {.uri = "/api/log", .method = HTTP_GET, .handler = log_api},
+        {.uri = "/api/log", .method = HTTP_POST, .handler = log_api_post},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) httpd_register_uri_handler(server, &uris[i]);
 }

@@ -66,6 +66,9 @@ int main(void) {
     assert(r && !strcmp(r->type_code, "VC25") && !strcmp(r->who, "AF1"));
     sf_plane_t junk = plane("666666", "BAD1", "B738", 90000, 9, 2000);                   /* broken report */
     assert(sf_today_add(&t, &junk, 20261124, 11) && t.highest.value == 30000 && t.fastest.value == 450);
+    unsigned before = t.planes;
+    sf_plane_t tisb = plane("~2a0002", "", "C172", 1500, 0.3f, 600);                   /* TIS-B: made-up address */
+    assert(!sf_today_add(&t, &tisb, 20261124, 11) && t.planes == before && t.fastest.value == 450 && t.closest.value == 2.5f);
 
     /* A new day starts over. */
     assert(sf_today_add(&t, &a, 20261125, 0) && t.planes == 1 && t.day == 20261125 && t.vip == 0);

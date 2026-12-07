@@ -282,6 +282,18 @@ bool sf_update_crash_report(char *out, size_t cap, char *pcs, size_t pcs_cap)
     return ok;
 }
 
+static volatile bool crash_cleared;
+bool sf_update_crash_clear(void)
+{
+    if (esp_core_dump_image_check() != ESP_OK) { crash_cleared = true; return true; }   /* none saved */
+    esp_err_t e = esp_core_dump_image_erase();
+    if (e != ESP_OK) { ESP_LOGW(TAG, "Couldn't clear the saved crash: %s", esp_err_to_name(e)); return false; }
+    crash_cleared = true;
+    ESP_LOGI(TAG, "Saved crash cleared");
+    return true;
+}
+bool sf_update_crash_cleared(void) { return crash_cleared; }
+
 void sf_update_init(void (*restart)(void))
 {
     restart_cb = restart;

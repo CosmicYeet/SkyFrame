@@ -85,15 +85,14 @@ void sf_today_reset(sf_today_t *t, int day) {
     t->day = day;
 }
 
-/* ICAO address as a number; non-ICAO ("~" prefixed) addresses get the top bit. */
+/* ICAO address as a number. Non-ICAO ("~" prefixed, TIS-B) addresses are made up and can
+   change while the plane is in view: not counted, as in the all-time log. */
 static bool address_key(const char *icao, uint32_t *key) {
-    bool other = icao[0] == '~';
-    const char *h = other ? icao + 1 : icao;
     char *end;
-    if (!h[0]) return false;
-    unsigned long v = strtoul(h, &end, 16);
+    if (!icao[0] || icao[0] == '~') return false;
+    unsigned long v = strtoul(icao, &end, 16);
     if (*end || v > 0xFFFFFFul) return false;
-    *key = (uint32_t)v | (other ? 0x80000000u : 0);
+    *key = (uint32_t)v;
     return true;
 }
 static void pick(sf_today_pick_t *dst, const sf_plane_t *p, const char *who, float value) {

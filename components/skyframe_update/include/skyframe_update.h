@@ -64,3 +64,7 @@ bool sf_update_crash_summary(char *out, size_t cap);
    whether this firmware saved it. "pcs": the backtrace addresses alone, space-separated (for
    addr2line). False if none. */
 bool sf_update_crash_report(char *out, size_t cap, char *pcs, size_t pcs_cap);
+/* Erases the saved crash (the log page's Clear button). True if none is left. */
+bool sf_update_crash_clear(void);
+/* True once the saved crash was cleared this run (the info screen read it at boot). */
+bool sf_update_crash_cleared(void);

@@ -48,7 +48,8 @@ typedef struct {
 } sf_today_t;
 void sf_today_reset(sf_today_t *t, int day);
 /* Count one sighting (call for every plane of every snapshot; repeats are recognized).
-   A new day starts the tally over. Surface vehicles are ignored. True if anything changed. */
+   A new day starts the tally over. Surface vehicles and "~" (TIS-B) tracks are ignored, as in
+   the all-time log. True if anything changed. */
 bool sf_today_add(sf_today_t *t, const sf_plane_t *p, int day, int hour);
 /* The most unusual type seen today (highest rarity, then the fewest seen), or NULL. */
 const sf_today_type_t *sf_today_rarest(const sf_today_t *t);
