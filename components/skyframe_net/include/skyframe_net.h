@@ -11,6 +11,8 @@
 #define SF_NET_WEATHER_LIMIT (24 * 1024)
 /* After a too-big reply made the aircraft radius smaller: try the whole radius again after this. */
 #define SF_NET_SHRINK_RETRY_US (30LL * 60 * 1000000)
+/* After adsb.fi didn't answer: aircraft come from adsb.lol for this long, then adsb.fi again. */
+#define SF_NET_BACKUP_STAY_US (5LL * 60 * 1000000)
 /* sf_weather_t: skyframe_weather.h */
 
 /* All network calls are BLOCKING; call in a worker task after Wi-Fi is connected.

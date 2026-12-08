@@ -103,16 +103,18 @@ static void pick(sf_today_pick_t *dst, const sf_plane_t *p, const char *who, flo
 }
 static void count_type(sf_today_t *t, const sf_plane_t *p, const char *who) {
     if (!p->type_code[0]) return;
+    /* A reply without names gives the bare code ("B738"): leave the name for a later one. */
+    const char *desc = strcmp(p->aircraft_type, p->type_code) ? p->aircraft_type : "";
     for (unsigned i = 0; i < t->type_count; i++)
         if (!strcmp(t->types[i].type_code, p->type_code)) {
             if (t->types[i].count < UINT16_MAX) t->types[i].count++;
-            if (!t->types[i].desc[0]) snprintf(t->types[i].desc, sizeof(t->types[i].desc), "%s", p->aircraft_type);
+            if (!t->types[i].desc[0]) snprintf(t->types[i].desc, sizeof(t->types[i].desc), "%s", desc);
             return;
         }
     if (t->type_count >= SF_TODAY_MAX_TYPES) return;
     sf_today_type_t *e = &t->types[t->type_count++];
     snprintf(e->type_code, sizeof(e->type_code), "%s", p->type_code);
-    snprintf(e->desc, sizeof(e->desc), "%s", p->aircraft_type);
+    snprintf(e->desc, sizeof(e->desc), "%s", desc);
     snprintf(e->who, sizeof(e->who), "%s", who);
     e->count = 1;
     e->score = (int8_t)sf_type_rarity(p);

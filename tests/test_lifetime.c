@@ -139,6 +139,15 @@ int main(void) {
     see(l, NULL, &af1, day);
     assert(l->vip == 1 && !strcmp(l->rarest.type, "VC25"));
     assert(sf_lifetime_type(l, "VC25") && !strcmp(sf_lifetime_type(l, "VC25")->desc, "MAKER VC25"));
+    /* A reply without names (the backup source) gives the bare code: not kept as the name;
+       the real one comes with a later sighting. */
+    sf_plane_t bare = plane("abc003", "N3", "BARE1", "C25A");
+    snprintf(bare.aircraft_type, sizeof(bare.aircraft_type), "C25A");
+    see(l, NULL, &bare, day);
+    assert(!sf_lifetime_type(l, "C25A") || !sf_lifetime_type(l, "C25A")->desc[0]);
+    sf_plane_t named = plane("abc004", "N4", "NAMED1", "C25A");
+    see(l, NULL, &named, day);
+    assert(sf_lifetime_type(l, "C25A") && !strcmp(sf_lifetime_type(l, "C25A")->desc, "MAKER C25A"));
     sf_lifetime_free(l);
 
     /* Most seen: days, ties to whoever got there first, regulars outrank one-offs. */

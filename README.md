@@ -333,7 +333,7 @@ GitHub shows both as interactive 3D models: open a file to rotate it.
 | `components/skyframe_engine` | ADS-B parser, geo math, screen scheduler, Today's sky tally, the all-time log (and its power-cut-safe flash store), forecast helpers and special-traffic rules |
 | `components/skyframe_ui` | Radar, aircraft icons and the details page |
 | `components/skyframe_screens` | Weather and alerts, slideshow, verse, birthdays, Today's sky, settings and test screens, pull-down panel, banners, screen transitions, startup screen |
-| `components/skyframe_net` | HTTPS: adsb.fi, Open-Meteo, National Weather Service, adsbdb, BibleGateway, photo downloads |
+| `components/skyframe_net` | HTTPS: adsb.fi (adsb.lol as backup), Open-Meteo, National Weather Service, adsbdb, BibleGateway, photo downloads |
 | `components/skyframe_portal`, `skyframe_config` | Wi-Fi, web pages, settings in NVS |
 | `components/skyframe_storage` | microSD ownership, USB mass storage and the log's USB serial port |
 | `components/skyframe_log` | The log's copy for the log page and USB (the previous run's tail in RTC memory) |
@@ -367,7 +367,7 @@ GitHub shows both as interactive 3D models: open a file to rotate it.
 
 | Data | Source |
 |---|---|
-| Live traffic | [adsb.fi](https://adsb.fi) open data |
+| Live traffic | [adsb.fi](https://adsb.fi) open data; when it doesn't answer, [adsb.lol](https://adsb.lol) for a few minutes (labels then show the type code, such as B738, until adsb.fi is back) |
 | Aircraft records | [adsbdb.com](https://www.adsbdb.com) |
 | Flight routes | [adsb.lol](https://adsb.lol) route data (the whole route with every stop), adsbdb.com when it has none |
 | Airframe photos | [airport-data.com](https://www.airport-data.com) |

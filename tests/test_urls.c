@@ -12,6 +12,10 @@ int main(void){
  assert(sf_aircraft_url(b,sizeof(b),39.1,-76.6,5.0)&&strstr(b,"/dist/5")!=NULL);   /* 4.3 nm */
  assert(sf_aircraft_url(b,sizeof(b),39.1,-76.6,1.150779448*3)&&strstr(b,"/dist/3")!=NULL);   /* exactly 3 */
  assert(strstr(b,"/lat/39.10000/lon/-76.60000/")!=NULL);
+ /* The backup (adsb.lol): the same request, the same rounding. */
+ assert(sf_aircraft_backup_url(b,sizeof(b),39.1,-76.6,10.0));
+ assert(!strcmp(b,"https://api.adsb.lol/v2/lat/39.10000/lon/-76.60000/dist/9"));
+ assert(!sf_aircraft_backup_url(b,sizeof(b),100,-76,10)&&!sf_aircraft_backup_url(b,sizeof(b),39,-76,0));
  assert(sf_weather_url(b,sizeof(b),39.1,-76.6));
  assert(strstr(b,"temperature_unit=fahrenheit")!=NULL);
  assert(strstr(b,"timezone=auto")!=NULL&&strstr(b,"forecast_days=7")&&strstr(b,"forecast_hours=25")&&strstr(b,"uv_index_max"));

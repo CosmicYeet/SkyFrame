@@ -134,17 +134,35 @@ esp_err_t sf_net_get_aircraft_tally(double lat,double lon,float radius,sf_aircra
  float fetch_radius=want;
  if(shrunk_from==want&&shrunk_to>0&&esp_timer_get_time()-shrunk_at<SF_NET_SHRINK_RETRY_US)fetch_radius=shrunk_to;
  float floor_miles=tally?count_radius:1;
+ /* adsb.fi first. When it doesn't answer (it can take 15 s or more when busy), adsb.lol at
+    once, and adsb.lol alone for the next few minutes rather than waiting on adsb.fi every
+    update; then adsb.fi again. */
+ static int64_t backup_until;static bool on_backup;
+ bool backup=backup_until&&esp_timer_get_time()<backup_until,switched=false;
+ esp_err_t first_rc=ESP_OK;   /* why the first one asked didn't answer */
  reply_t r;esp_err_t rc;
  for(;;){
-  char url[180];if(!sf_aircraft_url(url,sizeof(url),lat,lon,fetch_radius))return ESP_ERR_INVALID_ARG;
+  char url[180];
+  if(!(backup?sf_aircraft_backup_url:sf_aircraft_url)(url,sizeof(url),lat,lon,fetch_radius))return ESP_ERR_INVALID_ARG;
   rc=fetch(url,SF_NET_AIRCRAFT_LIMIT,&r);
+  if(rc!=ESP_OK&&rc!=ESP_ERR_INVALID_SIZE&&rc!=ESP_ERR_NO_MEM&&!switched){
+   switched=true;backup=!backup;first_rc=rc;
+   continue;
+  }
   if(rc!=ESP_ERR_INVALID_SIZE)break;
   float next=sf_aircraft_retry_miles(fetch_radius,floor_miles);
   if(next<=0)break;
   ESP_LOGW(TAG,"Aircraft: too many within %.0f miles for one reply; asking for %.0f",fetch_radius,next);
   fetch_radius=next;
  }
- if(rc!=ESP_OK)return rc;
+ /* Neither answered (no internet, most likely): nothing learned, adsb.fi first next time. */
+ if(rc!=ESP_OK){backup_until=0;return rc;}
+ if(backup&&!on_backup)ESP_LOGW(TAG,"Aircraft: adsb.fi didn't answer (%s); using adsb.lol for a while",esp_err_to_name(first_rc));
+ else if(!backup&&on_backup)ESP_LOGI(TAG,"Aircraft: adsb.fi is answering again");
+ /* Stay on adsb.lol only after adsb.fi failed (not when adsb.lol was simply next in turn). */
+ if(backup&&switched)backup_until=esp_timer_get_time()+SF_NET_BACKUP_STAY_US;
+ else if(!backup)backup_until=0;
+ on_backup=backup;
  if(fetch_radius<want){
   if(shrunk_from!=want||shrunk_to!=fetch_radius)shrunk_at=esp_timer_get_time();
   shrunk_from=want;shrunk_to=fetch_radius;

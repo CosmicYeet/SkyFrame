@@ -2,14 +2,20 @@
 #include <math.h>
 #include <stdio.h>
 static bool valid(double lat,double lon){return isfinite(lat)&&isfinite(lon)&&fabs(lat)<=90&&fabs(lon)<=180;}
-bool sf_aircraft_url(char *out,size_t cap,double lat,double lon,double miles){
+static bool aircraft_url(char *out,size_t cap,const char *base,double lat,double lon,double miles){
  if(!out||cap==0||!valid(lat,lon)||!isfinite(miles)||miles<1||miles>100)return false;
- /* adsb.fi takes nautical miles in the dist path, and only whole ones: it drops the
-    fraction (0.9 returns nothing at all, 8.7 means 8). So round up; the parser then keeps
+ /* Both take nautical miles in the dist path, and only whole ones: the fraction is
+    dropped (0.9 returns nothing at all, 8.7 means 8). So round up; the parser then keeps
     exactly the radius asked for. */
  int nautical=(int)ceil(miles/1.150779448-1e-9);
- int n=snprintf(out,cap,"https://opendata.adsb.fi/api/v3/lat/%.5f/lon/%.5f/dist/%d",lat,lon,nautical);
+ int n=snprintf(out,cap,"%s/lat/%.5f/lon/%.5f/dist/%d",base,lat,lon,nautical);
  return n>=0&&(size_t)n<cap;
+}
+bool sf_aircraft_url(char *out,size_t cap,double lat,double lon,double miles){
+ return aircraft_url(out,cap,"https://opendata.adsb.fi/api/v3",lat,lon,miles);
+}
+bool sf_aircraft_backup_url(char *out,size_t cap,double lat,double lon,double miles){
+ return aircraft_url(out,cap,"https://api.adsb.lol/v2",lat,lon,miles);
 }
 float sf_aircraft_retry_miles(float miles,float floor_miles){
  if(!isfinite(miles))return 0;

@@ -418,7 +418,10 @@ unsigned sf_lifetime_observe(sf_lifetime_t *l, const sf_plane_t *p, uint16_t day
     if (!counted && !room) l->no_room = true;
     if (!counted && room) {
         const sf_life_type_t *t = sf_lifetime_type(l, type);
-        if (type[0] && p->aircraft_type[0] && (t ? !t->desc[0] : l->type_count < SF_LIFE_MAX_TYPES)) {   /* the type's name, once */
+        /* The type's name, once. Not the bare code ("B738": a reply without names): the name
+           comes with a later sighting. */
+        if (type[0] && p->aircraft_type[0] && strcmp(p->aircraft_type, p->type_code) &&
+            (t ? !t->desc[0] : l->type_count < SF_LIFE_MAX_TYPES)) {
             rec_begin(&out[n], SF_LIFE_DESC);
             put_text(out[n].b + 4, 4, type);
             put_text(out[n].b + 8, 20, p->aircraft_type);

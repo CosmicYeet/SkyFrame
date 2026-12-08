@@ -64,6 +64,11 @@ int main(void) {
     assert(sf_today_add(&t, &c, 20261124, 11) && t.vip == 1 && t.notable_count == 1);
     const sf_today_type_t *r = sf_today_rarest(&t);
     assert(r && !strcmp(r->type_code, "VC25") && !strcmp(r->who, "AF1"));
+    assert(!r->desc[0]);                                  /* only the bare code so far: no name */
+    sf_plane_t c2 = plane("333334", "SAM28000", "VC25", 30000, 5, 450);
+    strcpy(c2.aircraft_type, "BOEING VC-25A");
+    sf_today_add(&t, &c2, 20261124, 11);
+    assert(!strcmp(sf_today_rarest(&t)->desc, "BOEING VC-25A"));   /* the name, once one comes */
     sf_plane_t junk = plane("666666", "BAD1", "B738", 90000, 9, 2000);                   /* broken report */
     assert(sf_today_add(&t, &junk, 20261124, 11) && t.highest.value == 30000 && t.fastest.value == 450);
     unsigned before = t.planes;
