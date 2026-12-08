@@ -373,7 +373,7 @@ GitHub shows both as interactive 3D models: open a file to rotate it.
 | Airframe photos | [airport-data.com](https://www.airport-data.com) |
 | Weather | [Open-Meteo](https://open-meteo.com) |
 | Severe-weather alerts | [National Weather Service](https://www.weather.gov/documentation/services-web-api) (US only) |
-| Space station orbit | [CelesTrak](https://celestrak.org) (the ISS element set, twice a day); passes are worked out on the device |
+| Space station orbit | [CelesTrak](https://celestrak.org) (the ISS element set, twice a day), or [AMSAT](https://www.amsat.org)'s satellite list when CelesTrak doesn't answer; passes are worked out on the device |
 | Satellite radar picture | [USGS The National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map) imagery, public domain (US only) |
 | Type photos | Wikipedia lead images, hosted on Wikimedia Commons |
 | Verse of the day | [BibleGateway](https://www.biblegateway.com) |

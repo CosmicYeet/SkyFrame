@@ -181,6 +181,10 @@ static void tick_radar_range(void) {
 /* Space station: its orbit from CelesTrak twice a day (they ask for no more than every two
    hours), the next visible pass worked out every half hour (about a second of CPU1). */
 #define ISS_TLE_URL "https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=TLE"
+/* When CelesTrak doesn't answer: AMSAT's list of amateur satellites, the station among them
+   (about 15 KB, plain text). */
+#define ISS_TLE_BACKUP_URL "https://www.amsat.org/tle/current/nasabare.txt"
+#define ISS_CATNR "25544"
 #define ISS_TLE_POLL_MS (12U*3600000U)
 #define ISS_TLE_RETRY_MS (150U*60000U)   /* CelesTrak refuses (403) more than one download per 2 hours */
 #define ISS_PASS_EVERY_MS (30U*60000U)
@@ -222,10 +226,23 @@ static void tick_iss_orbit(app_msg_t *msg, uint32_t now, uint32_t *next_tle, uin
         } else {
             uint8_t *text=NULL; size_t len=0;
             sf_orbit_t fresh;                 /* a bad download must not replace the saved orbit */
-            bool ok=sf_net_get_bytes(ISS_TLE_URL,2048,&text,&len)==ESP_OK && sf_orbit_parse_text((const char *)text,len,&fresh);
-            if(ok) iss_orbit=fresh;
-            if(ok && utc>1700000000) iss_cache_save((const char *)text,len,utc);
-            free(text);
+            char lines[160];
+            bool ok=sf_net_get_bytes(ISS_TLE_URL,2048,&text,&len)==ESP_OK &&
+                    sf_orbit_parse_sat((const char *)text,len,ISS_CATNR,&fresh,lines,sizeof(lines));
+            free(text); text=NULL;
+            if(!ok) {
+                ok=sf_net_get_bytes(ISS_TLE_BACKUP_URL,48*1024,&text,&len)==ESP_OK &&
+                   sf_orbit_parse_sat((const char *)text,len,ISS_CATNR,&fresh,lines,sizeof(lines));
+                free(text); text=NULL;
+                if(ok) ESP_LOGI(TAG,"Space station orbit from AMSAT (CelesTrak didn't answer)");
+            }
+            /* Never an older orbit than the one we have (a backup can lag a day or two). */
+            if(ok && iss_orbit.valid && fresh.epoch_unix<iss_orbit.epoch_unix) {
+                ESP_LOGI(TAG,"Space station orbit: the download is older than the saved one; kept that");
+            } else if(ok) {
+                iss_orbit=fresh;
+                if(utc>1700000000) iss_cache_save(lines,strlen(lines),utc);
+            }
             if(!ok) ESP_LOGW(TAG,"Space station orbit unavailable%s",iss_orbit.valid?" (using the saved one)":"");
             *next_tle=now_ms()+(ok?ISS_TLE_POLL_MS:ISS_TLE_RETRY_MS);
             if(ok) *next_pass=now_ms();

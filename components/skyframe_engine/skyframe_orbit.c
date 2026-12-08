@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #define PI 3.14159265358979323846
@@ -157,20 +158,30 @@ bool sf_orbit_parse(const char *l1, const char *l2, sf_orbit_t *o)
     return true;
 }
 
-bool sf_orbit_parse_text(const char *text, size_t len, sf_orbit_t *out)
+bool sf_orbit_parse_sat(const char *text, size_t len, const char *catnr, sf_orbit_t *out, char *lines, size_t cap)
 {
     char l1[80] = "", l2[80] = "", line[80];
-    size_t i = 0;
-    while (i < len) {
+    size_t i = 0, k = catnr ? strlen(catnr) : 0;
+    if (lines && cap) lines[0] = 0;
+    if (!text) return false;
+    while (i < len && !l2[0]) {
         size_t n = 0;
         while (i < len && text[i] != '\n' && text[i] != '\r') { if (n < sizeof(line) - 1) line[n++] = text[i]; i++; }
         while (i < len && (text[i] == '\n' || text[i] == '\r')) i++;
         line[n] = 0;
         while (n && line[n - 1] == ' ') line[--n] = 0;
-        if (line[0] == '1' && line[1] == ' ' && !l1[0]) strcpy(l1, line);
-        else if (line[0] == '2' && line[1] == ' ' && l1[0] && !l2[0]) strcpy(l2, line);
+        bool ours = !k || (n > 2 + k && !strncmp(line + 2, catnr, k));   /* columns 3-7: the number */
+        if (line[0] == '1' && line[1] == ' ' && ours && !l1[0]) strcpy(l1, line);
+        else if (line[0] == '2' && line[1] == ' ' && ours && l1[0]) strcpy(l2, line);
     }
-    return sf_orbit_parse(l1, l2, out);
+    if (!sf_orbit_parse(l1, l2, out)) return false;
+    if (lines && cap) snprintf(lines, cap, "%s\n%s", l1, l2);
+    return true;
+}
+
+bool sf_orbit_parse_text(const char *text, size_t len, sf_orbit_t *out)
+{
+    return sf_orbit_parse_sat(text, len, NULL, out, NULL, 0);
 }
 
 bool sf_orbit_position(const sf_orbit_t *o, double unix_time, double r[3])

@@ -35,12 +35,26 @@ int main(void)
     char text[256];
     snprintf(text, sizeof(text), "ISS (ZARYA)             \r\n%s\r\n%s\r\n", L1, L2);
     sf_orbit_t t;
+    assert(sf_orbit_parse_sat(text, strlen(text), "25544", &t, NULL, 0) && t.epoch_unix == o.epoch_unix);   /* as SkyFrame asks */
     assert(sf_orbit_parse_text(text, strlen(text), &t) && t.epoch_unix == o.epoch_unix);
     char bad[80];
     snprintf(bad, sizeof(bad), "%s", L2);
     bad[20] = bad[20] == '1' ? '2' : '1';                   /* checksum no longer matches */
     assert(!sf_orbit_parse(L1, bad, &t));
     assert(!sf_orbit_parse_text("<html>", 6, &t));
+
+    /* AMSAT's file of many satellites: the station picked out by its number, wherever it is,
+       and its two lines given back for saving (which then read back the same). */
+    static const char *A1 = "1 07530U 74089B   26342.33037904 -.00000031  00000-0  93505-4 0  9990";
+    static const char *A2 = "2 07530 101.9852 357.3590 0012341 158.1588 214.0209 12.53700974382348";
+    char many[512], lines[160];
+    snprintf(many, sizeof(many), "AO-07\n%s\n%s\nISS\n%s\n%s\nNO-44\n", A1, A2, L1, L2);
+    assert(sf_orbit_parse_sat(many, strlen(many), "25544", &t, lines, sizeof(lines)) && t.epoch_unix == o.epoch_unix);
+    assert(!strncmp(lines, L1, strlen(L1)) && lines[strlen(L1)] == '\n' && !strcmp(lines + strlen(L1) + 1, L2));
+    sf_orbit_t back;
+    assert(sf_orbit_parse_text(lines, strlen(lines), &back) && back.epoch_unix == o.epoch_unix);
+    assert(sf_orbit_parse_sat(many, strlen(many), "07530", &t, NULL, 0) && t.epoch_unix != o.epoch_unix);
+    assert(!sf_orbit_parse_sat(many, strlen(many), "99999", &t, lines, sizeof(lines)) && !lines[0]);   /* not in it */
 
     /* Passes from the sample point (39.15, -76.70) over three days: each one starts and ends
        visible (above 10 deg, sunlit, dark sky) and peaks as reported. */

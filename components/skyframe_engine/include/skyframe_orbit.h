@@ -23,6 +23,10 @@ typedef struct {
 bool sf_orbit_parse(const char *line1, const char *line2, sf_orbit_t *out);
 /* Parses a CelesTrak TLE reply (name line optional), e.g. "ISS (ZARYA)\n1 25544U ...\n2 ...". */
 bool sf_orbit_parse_text(const char *text, size_t len, sf_orbit_t *out);
+/* The element set of one satellite (catalog number, e.g. "25544") from a file of many, such
+   as AMSAT's; NULL takes the first. `lines` (may be NULL) gets its two lines, "1 ...\n2 ...",
+   for saving. */
+bool sf_orbit_parse_sat(const char *text, size_t len, const char *catnr, sf_orbit_t *out, char *lines, size_t cap);
 /* Position in the TEME frame (km) at a Unix time. False if the orbit has decayed. */
 bool sf_orbit_position(const sf_orbit_t *o, double unix_time, double r_km[3]);
 
