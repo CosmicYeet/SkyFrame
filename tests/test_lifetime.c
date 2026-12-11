@@ -1,5 +1,6 @@
 #include "skyframe_lifetime.h"
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,6 +135,23 @@ int main(void) {
     assert(l->highest.value == 41000);
     sf_plane_t broken = plane("abc002", "", "BAD", "B738"); broken.altitude_ft = 70000;
     see(l, NULL, &broken, day); assert(l->highest.value == 41000);
+    /* Closest: the straight line, altitude included. A jet straight overhead at 35,000 ft is
+       6.6 miles away; a helicopter 0.4 miles off at 500 ft is closer; the old ground-distance
+       record kind (an overhead "0.0 miles") is ignored. */
+    sf_plane_t over = plane("abc010", "N10", "JET1", "B77W"); over.altitude_ft = 35000; over.distance_miles = 0;
+    see(l, NULL, &over, day);
+    assert(!strcmp(l->closest.who, "JET1") && fabsf(l->closest.value - 35000 / 5280.f) < 1e-4f);
+    sf_plane_t low = plane("abc011", "N11", "HELI1", "EC35"); low.altitude_ft = 500; low.distance_miles = 0.4f;
+    assert(see(l, NULL, &low, day) & SF_LIFE_EV_RECORD);
+    assert(!strcmp(l->closest.who, "HELI1") && l->closest.value > 0.4f && l->closest.value < 0.42f);
+    sf_plane_t noalt = plane("abc012", "N12", "BLIND1", "C172"); noalt.has_altitude = false; noalt.distance_miles = 0.01f;
+    see(l, NULL, &noalt, day);
+    assert(!strcmp(l->closest.who, "HELI1"));
+    sf_life_rec_t old;
+    memset(&old, 0, sizeof(old));
+    old.b[0] = 0x5A; old.b[1] = SF_LIFE_CLOSE; old.b[4] = (uint8_t)day; old.b[5] = (uint8_t)(day >> 8);
+    memcpy(old.b + 16, "OLD0", 4);
+    assert(sf_lifetime_apply(l, &old) == 0 && !strcmp(l->closest.who, "HELI1"));
     /* Specials, types and the rarest. */
     sf_plane_t af1 = plane("adfdf8", "92-9000", "AF1", "VC25");
     see(l, NULL, &af1, day);
@@ -236,6 +254,19 @@ int main(void) {
         mem_reader_t mr = {img, 0};
         assert(sf_lifetime_decode(c, read_mem, &mr, len));
         same_log(l, c);
+        assert(c->closest.who[0] && c->closest.value > 0);   /* written negative, read back as it was */
+        /* A snapshot from older firmware (v0.7.10): the closest as a ground distance, 0 or
+           more, in the same place: dropped; everything else kept. */
+        uint8_t *older = malloc(len);
+        memcpy(older, img, len);
+        older[2 + 8 + 6 + 20 + 18 + 14 + 3] &= 0x7F;   /* the closest's value, its sign bit */
+        mem_reader_t mo = {older, 0};
+        assert(sf_lifetime_decode(c, read_mem, &mo, len));
+        assert(!c->closest.who[0] && c->closest.value == 0);
+        assert(c->aircraft == l->aircraft && c->highest.value == l->highest.value && !strcmp(c->fastest.who, l->fastest.who));
+        free(older);
+        mr.at = 0;
+        assert(sf_lifetime_decode(c, read_mem, &mr, len));
         mr.at = 0;
         assert(!sf_lifetime_decode(c, read_mem, &mr, len - 1));   /* short: rejected */
         img[0] ^= 0xFF; mr.at = 0;

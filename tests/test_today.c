@@ -1,5 +1,6 @@
 #include "skyframe_today.h"
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -52,12 +53,14 @@ int main(void) {
     assert(sf_today_add(&t, &a, 20261124, 9));
     a.distance_miles = 2.5f;
     assert(sf_today_add(&t, &a, 20261124, 9) && t.planes == 1 && t.per_hour[9] == 1);   /* closer: a record, not a new plane */
-    assert(t.closest.value == 2.5f && !strcmp(t.closest.who, "DAL1"));
+    const float d1 = sf_plane_slant_miles(&a);                       /* 2.5 mi along the ground, 30,000 ft up */
+    assert(fabsf(d1 - sqrtf(2.5f * 2.5f + (30000 / 5280.f) * (30000 / 5280.f))) < 1e-4f);
+    assert(t.closest.value == d1 && !strcmp(t.closest.who, "DAL1"));
     assert(!sf_today_add(&t, &a, 20261124, 10) && t.planes == 1);                        /* nothing new */
     assert(sf_today_add(&t, &b, 20261124, 10) && t.planes == 2 && t.per_hour[10] == 1);
     sf_plane_t g = plane("444444", "N123", "C172", 0, 0.5f, 5);
     g.on_ground = true;
-    assert(sf_today_add(&t, &g, 20261124, 10) && t.planes == 3 && t.closest.value == 2.5f);   /* ground: not "closest" */
+    assert(sf_today_add(&t, &g, 20261124, 10) && t.planes == 3 && t.closest.value == d1);   /* ground: not "closest" */
     sf_plane_t v = plane("555555", "TUG1", "", 0, 0.2f, 5);
     strcpy(v.category, "C1");
     assert(!sf_today_add(&t, &v, 20261124, 10) && t.planes == 3);                        /* vehicles don't count */
@@ -73,7 +76,23 @@ int main(void) {
     assert(sf_today_add(&t, &junk, 20261124, 11) && t.highest.value == 30000 && t.fastest.value == 450);
     unsigned before = t.planes;
     sf_plane_t tisb = plane("~2a0002", "", "C172", 1500, 0.3f, 600);                   /* TIS-B: made-up address */
-    assert(!sf_today_add(&t, &tisb, 20261124, 11) && t.planes == before && t.fastest.value == 450 && t.closest.value == 2.5f);
+    assert(!sf_today_add(&t, &tisb, 20261124, 11) && t.planes == before && t.fastest.value == 450 && t.closest.value == d1);
+
+    /* Closest is the straight line, altitude included: a jet straight overhead at 35,000 ft
+       is 6.6 miles away (no record over DAL1's 6.2); a helicopter 0.4 miles off at 500 ft
+       is closer; a plane without an altitude can't say. */
+    sf_plane_t jet = plane("777777", "UAL9", "B77W", 35000, 0, 480);
+    assert(fabsf(sf_plane_slant_miles(&jet) - 35000 / 5280.f) < 1e-4f);
+    sf_today_add(&t, &jet, 20261124, 12);
+    assert(t.closest.value == d1 && !strcmp(t.closest.who, "DAL1"));
+    sf_plane_t blind = plane("999999", "NOALT", "C172", 0, 0.05f, 90);
+    blind.has_altitude = false;
+    assert(sf_plane_slant_miles(&blind) < 0);
+    sf_today_add(&t, &blind, 20261124, 12);
+    assert(!strcmp(t.closest.who, "DAL1"));
+    sf_plane_t heli = plane("888888", "LIFE2", "EC35", 500, 0.4f, 100);
+    sf_today_add(&t, &heli, 20261124, 12);
+    assert(!strcmp(t.closest.who, "LIFE2") && fabsf(t.closest.value - sqrtf(0.16f + (500 / 5280.f) * (500 / 5280.f))) < 1e-4f);
 
     /* A new day starts over. */
     assert(sf_today_add(&t, &a, 20261125, 0) && t.planes == 1 && t.day == 20261125 && t.vip == 0);

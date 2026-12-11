@@ -10,6 +10,10 @@ typedef enum { SF_SPECIAL_NONE, SF_SPECIAL_MILITARY, SF_SPECIAL_VIP, SF_SPECIAL_
 /* Emergency: squawk 7500/7600/7700 or an emergency status (not "lifeguard", a medical flight).
    VIP: Air Force One/Two, a VC-25, SAM or EXEC flights. Military: adsb.fi's military flag. */
 sf_special_t sf_plane_special(const sf_plane_t *p);
+/* How far the plane really is: the straight line from home, its altitude included (miles).
+   Ground distance alone makes every plane straight overhead "0.0 miles", a jet at 35,000 ft
+   as much as a helicopter at 500. -1 without an altitude above 0. */
+float sf_plane_slant_miles(const sf_plane_t *p);
 /* Helicopter by emitter category A7 or a well-known helicopter type. */
 bool sf_is_helicopter(const sf_plane_t *p);
 /* Comma-separated ICAO type list such as "B74*,A388": an entry ending in '*' matches any

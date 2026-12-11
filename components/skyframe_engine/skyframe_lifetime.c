@@ -361,8 +361,10 @@ unsigned sf_lifetime_apply(sf_lifetime_t *l, const sf_life_rec_t *r) {
         uint32_t after = top_key(l);
         return SF_LIFE_EV_SIGHTING | (before && after != before ? SF_LIFE_EV_NEW_TOP : 0);
     }
-    case SF_LIFE_HIGH: case SF_LIFE_CLOSE: case SF_LIFE_FAST: {
-        sf_life_pick_t *dst = b[1] == SF_LIFE_HIGH ? &l->highest : b[1] == SF_LIFE_CLOSE ? &l->closest : &l->fastest;
+    case SF_LIFE_CLOSE:
+        return 0;   /* the old ground-distance closest: dropped (see SF_LIFE_NEAR) */
+    case SF_LIFE_HIGH: case SF_LIFE_NEAR: case SF_LIFE_FAST: {
+        sf_life_pick_t *dst = b[1] == SF_LIFE_HIGH ? &l->highest : b[1] == SF_LIFE_NEAR ? &l->closest : &l->fastest;
         pick_from(dst, b);
         return SF_LIFE_EV_RECORD;
     }
@@ -440,8 +442,9 @@ unsigned sf_lifetime_observe(sf_lifetime_t *l, const sf_plane_t *p, uint16_t day
         if (p->has_altitude && p->altitude_ft > 0 && p->altitude_ft <= 60000 &&
             (!l->highest.who[0] || (float)p->altitude_ft > l->highest.value))
             pick_rec(&out[n++], SF_LIFE_HIGH, day, (float)p->altitude_ft, type, flight);
-        if (!l->closest.who[0] || p->distance_miles < l->closest.value)
-            pick_rec(&out[n++], SF_LIFE_CLOSE, day, p->distance_miles, type, flight);
+        float near = sf_plane_slant_miles(p);   /* straight-line distance, altitude included */
+        if (near > 0 && (!l->closest.who[0] || near < l->closest.value))
+            pick_rec(&out[n++], SF_LIFE_NEAR, day, near, type, flight);
         if (p->has_speed && p->speed_knots <= 1000.f && (!l->fastest.who[0] || p->speed_knots > l->fastest.value))
             pick_rec(&out[n++], SF_LIFE_FAST, day, p->speed_knots, type, flight);
     }
@@ -485,7 +488,12 @@ uint32_t sf_lifetime_encode(const sf_lifetime_t *l, uint8_t *buf, uint32_t cap) 
     put16(p, l->first_day); put16(p + 2, l->today); put16(p + 4, l->busiest_day); p += 6;
     put32(p, l->today_count); put32(p + 4, l->busiest_count); put32(p + 8, l->vip);
     put32(p + 12, l->military); put32(p + 16, l->emergency); p += 20;
-    p = put_pick(p, &l->highest); p = put_pick(p, &l->closest); p = put_pick(p, &l->fastest); p = put_pick(p, &l->rarest);
+    /* The closest is written negative: a straight-line distance. Older firmware wrote the
+       ground distance (0 or more) in the same place, in the same snapshot version, so a
+       rollback can still read the snapshot. */
+    sf_life_pick_t near = l->closest;
+    near.value = -near.value;
+    p = put_pick(p, &l->highest); p = put_pick(p, &near); p = put_pick(p, &l->fastest); p = put_pick(p, &l->rarest);
     put32(p, l->milestone_shown); put16(p + 4, l->recap_day); put32(p + 6, l->top_shown); p += 10;
     put32(p, l->forgotten); p += 4;
     put16(p, (uint16_t)l->cache_count); p += 2;
@@ -529,6 +537,8 @@ static int decode(sf_lifetime_t *l, sf_life_read_fn read, void *ctx, uint32_t le
     l->military = get32(p + 12); l->emergency = get32(p + 16); p += 20;
     get_pick(p, &l->highest); get_pick(p + PICK_BYTES, &l->closest);
     get_pick(p + 2 * PICK_BYTES, &l->fastest); get_pick(p + 3 * PICK_BYTES, &l->rarest); p += 4 * PICK_BYTES;
+    if (l->closest.value < 0) l->closest.value = -l->closest.value;   /* straight-line (see the encoder) */
+    else memset(&l->closest, 0, sizeof(l->closest));                  /* an old ground distance: dropped */
     l->milestone_shown = get32(p); l->recap_day = get16(p + 4); l->top_shown = get32(p + 6);
     l->forgotten = version >= 2 ? get32(f + FIXED_V1) : 0;
     READ(small, 2);

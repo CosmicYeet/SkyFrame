@@ -68,7 +68,10 @@ void sf_lifetime_init(sf_lifetime_t *l, void *(*alloc)(size_t), void (*release)(
 void sf_lifetime_free(sf_lifetime_t *l);   /* releases the table; the log is empty again */
 
 /* ---- Records ------------------------------------------------------------- */
-enum { SF_LIFE_SEEN = 1, SF_LIFE_HIGH, SF_LIFE_CLOSE, SF_LIFE_FAST, SF_LIFE_DESC, SF_LIFE_META };
+/* SF_LIFE_CLOSE: the closest by ground distance (v0.7.10 and before), ignored now: every
+   plane overhead was "0.0 miles". SF_LIFE_NEAR: the closest by straight-line distance,
+   altitude included. (Older firmware skips kinds it doesn't know.) */
+enum { SF_LIFE_SEEN = 1, SF_LIFE_HIGH, SF_LIFE_CLOSE, SF_LIFE_FAST, SF_LIFE_DESC, SF_LIFE_META, SF_LIFE_NEAR };
 typedef struct { uint8_t b[32]; } sf_life_rec_t;
 /* What applying records did (bits). */
 #define SF_LIFE_EV_SIGHTING 1u   /* an aircraft counted for the first time today */

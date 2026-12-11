@@ -1,5 +1,6 @@
 #include "skyframe_today.h"
 #include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,12 @@ static bool in_list(const char *t, const char *const *list, size_t n) {
     return false;
 }
 #define IN(t, list) in_list(t, list, sizeof(list) / sizeof(list[0]))
+
+float sf_plane_slant_miles(const sf_plane_t *p) {
+    if (!p || !p->has_altitude || p->altitude_ft <= 0 || !(p->distance_miles >= 0)) return -1;
+    float up = (float)p->altitude_ft / 5280.f;
+    return sqrtf(p->distance_miles * p->distance_miles + up * up);
+}
 
 sf_special_t sf_plane_special(const sf_plane_t *p) {
     if (!p) return SF_SPECIAL_NONE;
@@ -156,8 +163,9 @@ bool sf_today_add(sf_today_t *t, const sf_plane_t *p, int day, int hour) {
             (!t->highest.who[0] || (float)p->altitude_ft > t->highest.value)) {
             pick(&t->highest, p, who, (float)p->altitude_ft); changed = true;
         }
-        if (!t->closest.who[0] || p->distance_miles < t->closest.value) {
-            pick(&t->closest, p, who, p->distance_miles); changed = true;
+        float near = sf_plane_slant_miles(p);   /* straight-line distance, altitude included */
+        if (near > 0 && (!t->closest.who[0] || near < t->closest.value)) {
+            pick(&t->closest, p, who, near); changed = true;
         }
         if (p->has_speed && p->speed_knots <= 1000.f && (!t->fastest.who[0] || p->speed_knots > t->fastest.value)) {
             pick(&t->fastest, p, who, p->speed_knots); changed = true;

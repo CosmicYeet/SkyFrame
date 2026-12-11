@@ -68,7 +68,7 @@ On a family member's birthday their photo and age join the rotation all day. The
 <td valign="top">
 
 ### 📊 Today's sky
-A daily summary in the rotation: how many planes passed, a photo of the **rarest aircraft** seen today, the highest, closest and fastest, planes per hour, and any VIP or military flights. It counts every airborne plane within **10 miles**, whatever radius the radar shows, so the numbers stay comparable (tracks with made-up TIS-B addresses are left out, as in the all-time log). Starts over at midnight; tap it for the all-time log.
+A daily summary in the rotation: how many planes passed, a photo of the **rarest aircraft** seen today, the highest, closest (in a straight line, altitude included, so a jet high overhead doesn't count as 0 miles; feet under a mile) and fastest, planes per hour, and any VIP or military flights. It counts every airborne plane within **10 miles**, whatever radius the radar shows, so the numbers stay comparable (tracks with made-up TIS-B addresses are left out, as in the all-time log). Starts over at midnight; tap it for the all-time log.
 
 </td>
 <td valign="top">

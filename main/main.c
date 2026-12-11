@@ -1441,6 +1441,11 @@ static void altitude_text(int ft, char *out, size_t cap) {
     if(ft>=1000) snprintf(out,cap,"%d,%03d ft",ft/1000,ft%1000);
     else snprintf(out,cap,"%d ft",ft<0?0:ft);
 }
+/* The closest record: under a mile in feet (to the nearest 10), "1,850 ft"; else "2.4 mi". */
+static void nearness_text(float miles, char *out, size_t cap) {
+    if(miles<0.995f) altitude_text(((int)lroundf(miles*5280.f/10.f))*10,out,cap);
+    else snprintf(out,cap,"%.1f mi",miles);
+}
 
 /* ---- Severe-weather alerts (National Weather Service) ---------------------------
    The latest list from the service; alerts are dropped from the card once they end, even
@@ -1606,7 +1611,7 @@ static void refresh_today(void) {
     char hi[16]="",hi_who[24]="",cl[16]="",cl_who[24]="",fa[16]="",fa_who[24]="";
     char rare[72]="",special[64]="",special_who[96]="";
     if(today->highest.who[0]) { altitude_text((int)today->highest.value,hi,sizeof(hi)); pick_who(&today->highest,hi_who,sizeof(hi_who)); }
-    if(today->closest.who[0]) { snprintf(cl,sizeof(cl),"%.1f mi",today->closest.value); pick_who(&today->closest,cl_who,sizeof(cl_who)); }
+    if(today->closest.who[0]) { nearness_text(today->closest.value,cl,sizeof(cl)); pick_who(&today->closest,cl_who,sizeof(cl_who)); }
     if(today->fastest.who[0]) { snprintf(fa,sizeof(fa),"%.0f mph",today->fastest.value*1.15078f); pick_who(&today->fastest,fa_who,sizeof(fa_who)); }
     const sf_today_type_t *r=sf_today_rarest(today);
     char hero[40]="";
@@ -2209,7 +2214,7 @@ static void refresh_alltime(life_why_t why, uint32_t milestone) {
     for(unsigned i=0;i<n;i++) { v.top_label[i]=top[i].label; v.top_days[i]=top[i].days; }
     char hi[16]="",cl[16]="",fa[16]="";
     if(life->highest.who[0]) altitude_text((int)life->highest.value,hi,sizeof(hi));
-    if(life->closest.who[0]) snprintf(cl,sizeof(cl),"%.1f mi",life->closest.value);
+    if(life->closest.who[0]) nearness_text(life->closest.value,cl,sizeof(cl));
     if(life->fastest.who[0]) snprintf(fa,sizeof(fa),"%.0f mph",life->fastest.value*1.15078f);
     v.highest=hi; v.closest=cl; v.fastest=fa;
     sf_alltime_set(&v);
@@ -2218,7 +2223,7 @@ static void show_sample_alltime(bool milestone) {
     sf_alltime_view_t v={.headline=milestone?"MILESTONE":"ALL-TIME LOG",.celebrate=milestone,
         .count=milestone?"10,023":"12,408",.different=milestone?"passed 10,000!":"6,912 different",.span="276 days",
         .top_count=3,.top_label={"N512SP","N8710M","N733PH"},.top_days={143,121,96},
-        .highest="47,000 ft",.closest="0.2 mi",.fastest="691 mph",.vip=3,.military=41,.emergency=2};
+        .highest="47,000 ft",.closest="1,250 ft",.fastest="691 mph",.vip=3,.military=41,.emergency=2};
     sf_alltime_set(&v);
 }
 
