@@ -178,6 +178,35 @@ static void process(const char *start,const char *end,double hlat,double hlon,do
  while(i>0&&ranks_before(&p,&out->planes[i-1])){out->planes[i]=out->planes[i-1];i--;}
  out->planes[i]=p;
 }
+/* TIS-B echoes. A plane without its own GPS position (military and VIP jets, older
+   transponders) can come twice: placed by receivers from its transponder, under its real
+   address, and rebroadcast from FAA radar under a made-up "~" address. A "~" track on top
+   of a real aircraft (the same height, a few seconds of flight apart) is that echo. Other
+   "~" tracks stay: they can be planes with no ADS-B at all. */
+static bool echo_of(const sf_plane_t *t,const sf_plane_t *a){
+ if(t->icao[0]!='~'||a->icao[0]=='~'||t->on_ground!=a->on_ground)return false;
+ float d,b;sf_geo(a->latitude,a->longitude,t->latitude,t->longitude,&d,&b);
+ if(!t->has_altitude||!a->has_altitude)return d<=0.3f;
+ if(abs(t->altitude_ft-a->altitude_ft)>500)return false;
+ if(d<=0.5f)return true;
+ /* Fast and on the same heading: a radar position can lag a few seconds behind. */
+ if(d>1.0f||!t->has_speed||!a->has_speed||t->speed_knots<150.f||a->speed_knots<150.f||
+    !t->has_heading||!a->has_heading)return false;
+ float h=fabsf(t->heading_deg-a->heading_deg);if(h>180.f)h=360.f-h;
+ return h<=30.f;
+}
+/* Removes the echoes from a list, keeping its order; returns how many went. */
+static size_t drop_echoes(sf_plane_t *list,size_t *n){
+ size_t gone=0;
+ for(size_t i=*n;i-->0;){   /* only "~" tracks go, and they only match real ones: any order works */
+  bool echo=false;
+  for(size_t j=0;j<*n&&!echo;j++)if(j!=i)echo=echo_of(&list[i],&list[j]);
+  if(!echo)continue;
+  memmove(&list[i],&list[i+1],(*n-i-1)*sizeof(*list));
+  (*n)--;gone++;
+ }
+ return gone;
+}
 bool sf_parse_adsb(const char *json,size_t length,double lat,double lon,double radius,sf_aircraft_result_t *out){
  return sf_parse_adsb_tally(json,length,lat,lon,radius,out,0,NULL);
 }
@@ -198,6 +227,8 @@ bool sf_parse_adsb_tally(const char *json,size_t length,double lat,double lon,do
  if(p>=ve||*p!=']')goto fail;
  /* Ensure the envelope is complete, not a truncated upstream response. */
  const char *full=skip_value(start,end,0);if(!full||skip_ws(full,end)!=end)goto fail;
+ out->ignored+=drop_echoes(out->planes,&out->count);
+ if(tally&&tally->planes)drop_echoes(tally->planes,&tally->count);
  out->api_ok=true;return true;
 fail:   /* nothing half-read is counted */
  if(tally)tally->count=tally->dropped=0;

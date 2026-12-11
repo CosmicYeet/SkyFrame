@@ -1663,6 +1663,7 @@ static void tick_today(uint32_t t) {
    tap on Today's sky). What was shown is saved too, so it doesn't come again after a restart. */
 #define LIFE_PENDING_MAX 1024
 #define LIFE_FLUSH_MS 15000U
+#define LIFE_SHUTDOWN_WAIT_MS 15000U   /* a restart waits this long for a snapshot being written */
 #define LIFE_TASK_STACK_SPARE 768U   /* less stack left than this after a snapshot or copy: warn */
 #define LIFE_RECAP_HOUR 10
 #define LIFE_TOP_MIN_DAYS 10
@@ -1682,6 +1683,7 @@ static struct {
     volatile bool done;
     bool ok;
     uint32_t took_ms;
+    volatile bool written;   /* the store has been written (ok or not): set under the lock */
     unsigned stack_left;   /* the compaction task's least free stack, bytes (0: not known) */
     bool was_reset;        /* the snapshot of a log just reset */
 } life_job;
@@ -1725,18 +1727,49 @@ static void life_flush(void) {
     life_flush_locked();
     xSemaphoreGive(life_lock);
 }
-/* esp_restart (an update, saved settings, the test menu): write what is waiting. */
+/* esp_restart (an update, saved settings, the test menu): write what is waiting. A snapshot
+   being written holds the lock for a few seconds, and an update restarts in the 3 AM hour
+   when snapshots are written too: wait for it rather than lose what came in meanwhile. */
 static void life_shutdown(void) {
-    if(life_lock && xSemaphoreTake(life_lock,pdMS_TO_TICKS(300))==pdTRUE) {
-        life_flush_locked();
-        xSemaphoreGive(life_lock);
+    if(!life_lock) return;
+    uint32_t t0=now_ms();
+    /* In slices, feeding the task watchdog (10 s): the test menu restarts from the UI loop,
+       which it watches. (Not watched: the call does nothing.) */
+    bool got=false;
+    while(!(got=xSemaphoreTake(life_lock,pdMS_TO_TICKS(200))==pdTRUE) && now_ms()-t0<LIFE_SHUTDOWN_WAIT_MS)
+        esp_task_wdt_reset();
+    if(!got) {
+        ESP_LOGW(TAG,"Lifetime log: restarting mid-snapshot; the last %u records weren't written",life_pending_n);
+        return;
     }
+    uint32_t waited=now_ms()-t0;
+    if(life_compacting && life_job.written) {
+        /* It finished while we waited; the UI loop hasn't seen it. As life_compact_finished:
+           the snapshot has what was waiting when it began, the journal gets the rest. */
+        if(life_job.ok) {
+            unsigned d=life_job.dropped, n=life_pending_n;
+            if(d>n) d=n;
+            memmove(life_pending,life_pending+d,(n-d)*sizeof(*life_pending));
+            life_pending_n=n-d;
+            if(life_reset_unsaved && life_job.was_reset) life_reset_unsaved=false;
+        }
+        life_compacting=false;
+    }
+    /* Not started yet (it waits for the lock): the old snapshot and journal stand, and
+       what is waiting goes into that journal. */
+    else if(life_compacting) life_compacting=false;
+    unsigned n=life_pending_n;
+    life_flush_locked();
+    if(waited>=100) ESP_LOGI(TAG,"Lifetime log: waited %.1f s for the snapshot before restarting; wrote %u record(s)",
+                             waited/1000.f,n-life_pending_n);
+    xSemaphoreGive(life_lock);
 }
 static void life_compact_task(void *arg) {
     (void)arg;
     uint32_t t0=now_ms();
     xSemaphoreTake(life_lock,portMAX_DELAY);
     life_job.ok=sf_life_store_compact(&life_store,life_job.img,life_job.len);
+    life_job.written=true;
     xSemaphoreGive(life_lock);
     life_job.took_ms=now_ms()-t0;
     life_job.stack_left=(unsigned)uxTaskGetStackHighWaterMark(NULL);
@@ -1753,7 +1786,7 @@ static void life_compact(void) {
         life_compact_failed();
         return;
     }
-    life_job.img=img; life_job.len=len; life_job.done=false;
+    life_job.img=img; life_job.len=len; life_job.done=false; life_job.written=false;
     life_job.dropped=life_pending_n;
     life_job.was_reset=life_reset_unsaved;
     life_compacting=true;

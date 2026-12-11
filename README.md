@@ -26,7 +26,7 @@
 <td width="50%" valign="top">
 
 ### 🛩️ Live radar
-Planes within your chosen radius (10 miles by default) at their true bearing and distance, gliding between updates under an animated sweep with an afterglow, drawn at about 30 frames a second. Flip on **Satellite** in the pull-down panel and the scope sits over an aerial photo of the area, scaled to the radar (US only). Each icon shows **what the aircraft is** (13 shapes, from Cessnas and helicopters to business jets, fighters and four-engine jumbos), **sized by the aircraft** in 10% steps from light planes to the 747 and A380. Emergencies, VIP flights, military and notable airframes are color-coded. Airborne planes always come first; parked and taxiing ones are small dim dots, with a count next to the BWI marker.
+Planes within your chosen radius (10 miles by default) at their true bearing and distance, gliding between updates under an animated sweep with an afterglow, drawn at about 30 frames a second. A plane reported twice (a military or VIP jet placed by receivers and again by FAA radar under a made-up "~" address) is drawn once. Flip on **Satellite** in the pull-down panel and the scope sits over an aerial photo of the area, scaled to the radar (US only). Each icon shows **what the aircraft is** (13 shapes, from Cessnas and helicopters to business jets, fighters and four-engine jumbos), **sized by the aircraft** in 10% steps from light planes to the 747 and A380. Emergencies, VIP flights, military and notable airframes are color-coded. Airborne planes always come first; parked and taxiing ones are small dim dots, with a count next to the BWI marker.
 
 </td>
 <td width="50%" valign="top">
@@ -82,7 +82,7 @@ A banner with a pulse around the rim pops up over any screen for **emergencies, 
 <td valign="top">
 
 ### 📒 All-time log
-Every plane ever counted (each aircraft once a day, within 10 miles), kept simple in pills and chips: the total, how many different and for how many days, the **three aircraft seen most often** (with the number of days each), the highest, closest and fastest ever, and VIP, military and emergency counts. It comes up with a logbook-stamp animation for **milestones** (1,000, 5,000, 10,000, then every 10,000), a **new #1**, and a **weekly recap** on Sunday; tap Today's sky or *All-time* in the pull-down panel to see it any time. Kept in its own area of flash, so it survives power cuts and updates, and copied to the microSD card every night as spreadsheets. It never fills up: past 90,000 aircraft, the ones seen on the fewest days, longest ago, make room (totals keep counting).
+Every plane ever counted (each aircraft once a day, within 10 miles), kept simple in pills and chips: the total, how many different and for how many days, the **three aircraft seen most often** (with the number of days each), the highest, closest and fastest ever, and VIP, military and emergency counts. It comes up with a logbook-stamp animation for **milestones** (1,000, 5,000, 10,000, then every 10,000), a **new #1**, and a **weekly recap** on Sunday; tap Today's sky or *All-time* in the pull-down panel to see it any time. Kept in its own area of flash, so it survives power cuts and updates (a restart for an update first waits for a snapshot being written, then saves what's waiting), and copied to the microSD card every night as spreadsheets. It never fills up: past 90,000 aircraft, the ones seen on the fewest days, longest ago, make room (totals keep counting).
 
 </td>
 <td valign="top">

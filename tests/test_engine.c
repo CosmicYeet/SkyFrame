@@ -49,6 +49,36 @@ int main(void){
                  "{\"hex\":\"a2\",\"lat\":39.1,\"lon\":-76.6,\"alt_baro\":-75,\"gs\":140}]}";
  assert(sf_parse_adsb(low,strlen(low),39.1,-76.6,10,&r)&&r.count==2);
  assert(r.planes[0].on_ground!=r.planes[1].on_ground);
+ /* TIS-B echoes: a VIP jet placed by receivers (its real address) and again by radar
+    (a made-up "~" address) 0.15 miles off at the same height: one plane, the echo dropped.
+    A "~" track 3,000 ft below it, and one 3 miles away, are planes of their own. */
+ const char *echo="{\"ac\":["
+   "{\"hex\":\"ae6962\",\"flight\":\"SAM765\",\"lat\":38.7665,\"lon\":-76.8709,\"alt_baro\":950,\"gs\":133,\"track\":3},"
+   "{\"hex\":\"~2ad812\",\"lat\":38.7686,\"lon\":-76.8707,\"alt_baro\":1000,\"gs\":130,\"track\":4},"
+   "{\"hex\":\"~2ad813\",\"lat\":38.7690,\"lon\":-76.8700,\"alt_baro\":4000,\"gs\":130,\"track\":4},"
+   "{\"hex\":\"~2ad814\",\"lat\":38.8100,\"lon\":-76.8700,\"alt_baro\":1000,\"gs\":130,\"track\":4}]}";
+ {
+   static sf_plane_t tp[8];
+   sf_tally_list_t et={tp,8,0,0};
+   assert(sf_parse_adsb_tally(echo,strlen(echo),38.77,-76.87,10,&r,10,&et));
+   assert(r.count==3&&et.count==3&&r.ignored==1);
+   for(size_t i=0;i<r.count;i++)assert(strcmp(r.planes[i].icao,"~2ad812"));
+   for(size_t i=0;i<et.count;i++)assert(strcmp(tp[i].icao,"~2ad812"));
+   for(size_t i=1;i<r.count;i++)assert(r.planes[i-1].distance_miles<=r.planes[i].distance_miles);   /* nearest first, still */
+ }
+ /* A fast jet and its echo a mile behind on the same heading: one plane. Facing the other
+    way, or slow, that far apart: two. */
+ const char *lag="{\"ac\":["
+   "{\"hex\":\"a00001\",\"lat\":39.000,\"lon\":-76.7,\"alt_baro\":30000,\"gs\":450,\"track\":0},"
+   "{\"hex\":\"~000001\",\"lat\":38.987,\"lon\":-76.7,\"alt_baro\":30100,\"gs\":440,\"track\":2},"
+   "{\"hex\":\"a00002\",\"lat\":39.100,\"lon\":-76.7,\"alt_baro\":20000,\"gs\":450,\"track\":0},"
+   "{\"hex\":\"~000002\",\"lat\":39.087,\"lon\":-76.7,\"alt_baro\":20000,\"gs\":440,\"track\":180}]}";
+ assert(sf_parse_adsb(lag,strlen(lag),39.05,-76.7,10,&r)&&r.count==3);
+ for(size_t i=0;i<r.count;i++)assert(strcmp(r.planes[i].icao,"~000001"));
+ /* Without altitudes only a very close match is an echo. */
+ const char *noalt="{\"ac\":[{\"hex\":\"a00003\",\"lat\":39.0,\"lon\":-76.7},"
+                   "{\"hex\":\"~000003\",\"lat\":39.006,\"lon\":-76.7}]}";   /* 0.41 mi */
+ assert(sf_parse_adsb(noalt,strlen(noalt),39.0,-76.7,10,&r)&&r.count==2);
  /* Escaped JSON strings are decoded; accented letters fold to ASCII (an e-acute becomes e). */
  const char *esc="{\"ac\":[{\"hex\":\"a3\",\"lat\":39.1,\"lon\":-76.6,\"flight\":\"AB\\\"C\","
                  "\"ownOp\":\"X\\u0041Y\\u00e9\"}]}";
