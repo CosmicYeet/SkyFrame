@@ -57,3 +57,11 @@ typedef struct {
 /* Fills `out` from Open-Meteo's reply. False (out->valid false) without the current weather
    and today's range; the hours and days are optional, and a missing field is never made up. */
 bool sf_weather_from_json(const struct cJSON *root, sf_weather_t *out);
+/* What a forecast day or hour shows. Open-Meteo's code is the worst weather its model has
+   in that time, so a day with a 7% chance can say "drizzle" for an hour of it, and one
+   overcast hour makes a sunny day "cloudy". Rain, snow or storms with a chance under
+   SF_WX_SHOWN_PCT (a chance of -1, unknown, keeps the code), and any clear-to-cloudy code,
+   show the sky from `cloud_pct` (the day's average, or the hour's): clear, mostly clear,
+   partly cloudy or cloudy. `cloud_pct` -1 (unknown): a dry code stays, a wet one is cloudy. */
+#define SF_WX_SHOWN_PCT 30
+int sf_weather_shown_code(int code, int precip_chance, int cloud_pct);

@@ -37,6 +37,18 @@ int main(void) {
     /* The weather page's four come from the same hours. */
     assert(w.hourly[0].valid && !strcmp(w.hourly[0].time, "11:00") && w.hourly[3].valid);
     assert(!strcmp(w.hourly[3].time, w.hours[3].time + 11));
+    /* A forecast's rain only with a real chance of it: a day's "drizzle" at 7% shows its sky
+       (Open-Meteo's code is the worst of the day, however unlikely). */
+    assert(sf_weather_shown_code(51, 7, 52) == 2);    /* drizzle, 7%, half cloudy: partly cloudy */
+    assert(sf_weather_shown_code(61, 29, 90) == 3);   /* rain, 29%: cloudy */
+    assert(sf_weather_shown_code(95, 10, 5) == 0);    /* storms, 10%, clear sky: clear */
+    assert(sf_weather_shown_code(73, 5, 20) == 1);    /* snow, 5%: mostly clear */
+    assert(sf_weather_shown_code(51, 7, -1) == 3);    /* no cloud figure: cloudy */
+    assert(sf_weather_shown_code(61, 30, 90) == 61);  /* 30% and up: rain it is */
+    assert(sf_weather_shown_code(65, -1, 10) == 65);  /* chance unknown: as given */
+    assert(sf_weather_shown_code(3, 10, 15) == 1);    /* "cloudy" for an hour, 15% on average: mostly clear */
+    assert(sf_weather_shown_code(1, 0, 80) == 3 && sf_weather_shown_code(2, 0, -1) == 2);   /* the average; unknown: as given */
+    assert(sf_weather_shown_code(45, 5, 0) == 45);    /* fog: as given */
     /* The week. */
     assert(w.day_count == 7);
     assert(!strcmp(w.days[0].date, "2026-12-06") && !strcmp(w.days[1].date, "2026-12-07"));

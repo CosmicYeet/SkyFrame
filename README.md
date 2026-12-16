@@ -88,7 +88,7 @@ Every plane ever counted (each aircraft once a day, within 10 miles), kept simpl
 <td valign="top">
 
 ### 🗓️ Forecast
-**Swipe up** on the weather (or tap *Forecast* at its foot): a one-line outlook ("Rain likely around 8 PM"), the **next 24 hours** in a strip you scroll sideways with icons, a temperature curve and rain chances, and the **next 7 days** with each day's low-high bar on the week's scale (a dot marks the temperature now), plus today's UV index, rain total, wind gusts, daylight, sunrise and sunset. Pull it down from the top (the page follows your finger; let go and it slides away, or back if you barely moved it) or tap *Done* to close.
+**Swipe up** on the weather (or tap *Forecast* at its foot): a one-line outlook ("Rain likely around 8 PM"), the **next 24 hours** in a strip you scroll sideways with icons, a temperature curve and rain chances, and the **next 7 days** with each day's low-high bar on the week's scale (a dot marks the temperature now; a day shows rain, snow or storms only at a 30% chance or more, otherwise its icon follows the average cloud cover), plus today's UV index, rain total, wind gusts, daylight, sunrise and sunset. Pull it down from the top (the page follows your finger; let go and it slides away, or back if you barely moved it) or tap *Done* to close.
 
 </td>
 </tr>

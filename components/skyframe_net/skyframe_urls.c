@@ -40,8 +40,8 @@ bool sf_weather_url(char *out,size_t cap,double lat,double lon){
  int n=snprintf(out,cap,"https://api.open-meteo.com/v1/forecast?latitude=%.5f&longitude=%.5f"
    "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,weather_code,is_day"
    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,"
-   "wind_gusts_10m_max,uv_index_max,sunrise,sunset"
-   "&hourly=temperature_2m,weather_code,is_day,precipitation_probability"
+   "wind_gusts_10m_max,uv_index_max,sunrise,sunset,cloud_cover_mean"
+   "&hourly=temperature_2m,weather_code,is_day,precipitation_probability,cloud_cover"
    /* forecast_hours counts from the current hour: it and the 24 after it */
    "&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto"
    "&forecast_days=7&forecast_hours=25",lat,lon);

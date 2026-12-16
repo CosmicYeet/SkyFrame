@@ -28,6 +28,18 @@ static void clock_of(const char *iso, char *dest, size_t cap) {
     snprintf(dest, cap, "%.5s", t ? t + 1 : iso);
 }
 
+int sf_weather_shown_code(int code, int precip_chance, int cloud_pct)
+{
+    bool wet = (code >= 51 && code <= 67) || (code >= 71 && code <= 77) || (code >= 80 && code <= 86) || code >= 95;
+    bool sky = code >= 0 && code <= 3;
+    if (wet && (precip_chance < 0 || precip_chance >= SF_WX_SHOWN_PCT)) return code;
+    if (!wet && !sky) return code;                    /* fog */
+    if (cloud_pct < 0) return sky ? code : 3;
+    if (cloud_pct >= 70) return 3;                    /* cloudy */
+    if (cloud_pct >= 35) return 2;                    /* partly cloudy */
+    return cloud_pct >= 10 ? 1 : 0;                   /* mostly clear, clear */
+}
+
 bool sf_weather_from_json(const struct cJSON *root, sf_weather_t *out) {
     memset(out, 0, sizeof(*out));
     const cJSON *current = cJSON_GetObjectItemCaseSensitive(root, "current");
@@ -65,6 +77,8 @@ bool sf_weather_from_json(const struct cJSON *root, sf_weather_t *out) {
         h->temp_f = (float)tv; h->weather_code = (int)w;
         h->is_day = num_at(hourly, "is_day", i, &v) ? v != 0 : true;
         h->precip_chance = num_at(hourly, "precipitation_probability", i, &v) ? (int)lround(v) : -1;
+        h->weather_code = sf_weather_shown_code(h->weather_code, h->precip_chance,
+                                                num_at(hourly, "cloud_cover", i, &v) ? (int)lround(v) : -1);
         h->valid = true;
     }
     for (int i = 0; i < SF_WEATHER_HOURS && i < out->hour_count; i++) {   /* the weather page's row */
@@ -86,6 +100,8 @@ bool sf_weather_from_json(const struct cJSON *root, sf_weather_t *out) {
         snprintf(d->date, sizeof(d->date), "%.10s", date);
         d->high_f = (float)dh; d->low_f = (float)dl; d->weather_code = (int)dc;
         d->precip_chance = num_at(daily, "precipitation_probability_max", i, &v) ? (int)lround(v) : -1;
+        d->weather_code = sf_weather_shown_code(d->weather_code, d->precip_chance,
+                                                num_at(daily, "cloud_cover_mean", i, &v) ? (int)lround(v) : -1);
         d->precip_in = num_at(daily, "precipitation_sum", i, &v) ? (float)v : NAN;
         d->gust_mph = num_at(daily, "wind_gusts_10m_max", i, &v) ? (float)v : NAN;
         d->uv_max = num_at(daily, "uv_index_max", i, &v) ? (float)v : NAN;
