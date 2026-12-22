@@ -20,3 +20,6 @@ void sf_controller_details(sf_controller_t *c, bool open);
 sf_screen_t sf_controller_tick(sf_controller_t *c, uint32_t now_ms);
 
 void sf_controller_set_activation(sf_controller_t *c,float miles);
+/* Wi-Fi bars (1-4) for a signal in dBm. Set by how well SkyFrame's small downloads work, not
+   by closeness to the router: one bar is where they may start to fail. */
+int sf_wifi_bars(int rssi);

@@ -1,6 +1,7 @@
 #include "skyframe_lvmem.h"
 #include "skyframe_screens.h"
 #include "skyframe_forecast.h"
+#include "skyframe_controller.h"
 #include "esp_heap_caps.h"
 #include <ctype.h>
 #include <math.h>
@@ -2320,7 +2321,7 @@ static void apply_stats(void){
     snprintf(b,sizeof(b),"%.1f MB",s->psram_free_mb);
     chip_text(SC_PSRAM,b,s->psram_free_mb<0.5f?WARN_RED:WHITE);
     if(s->rssi)snprintf(b,sizeof(b),"%d dBm",s->rssi); else snprintf(b,sizeof(b),"Off");
-    chip_text(SC_WIFI,b,!s->rssi||s->rssi<-80?WARN_RED:s->rssi<-70?ACCENT_GOLD:ACCENT_GREEN);
+    chip_text(SC_WIFI,b,!s->rssi||sf_wifi_bars(s->rssi)<2?WARN_RED:sf_wifi_bars(s->rssi)<3?ACCENT_GOLD:ACCENT_GREEN);
     short_uptime(s->uptime_s,b,sizeof(b));
     chip_text(SC_UPTIME,b,WHITE);
     if(s->boots)snprintf(b,sizeof(b),"%u",(unsigned)s->boots); else snprintf(b,sizeof(b),"--");

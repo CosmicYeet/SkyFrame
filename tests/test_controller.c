@@ -17,5 +17,8 @@ int main(void){
     /* No recent feed must not turn into false empty sky. */
     sf_controller_init(&c,0);sf_controller_aircraft(&c,&data,0);
     assert(sf_controller_tick(&c,50000)==SF_SCREEN_RADAR);
+    /* Wi-Fi bars: both sides of each step. */
+    assert(sf_wifi_bars(-40)==4 && sf_wifi_bars(-65)==4 && sf_wifi_bars(-66)==3 && sf_wifi_bars(-75)==3);
+    assert(sf_wifi_bars(-76)==2 && sf_wifi_bars(-82)==2 && sf_wifi_bars(-83)==1 && sf_wifi_bars(-100)==1);
     puts("controller tests passed");return 0;
 }

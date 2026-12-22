@@ -24,3 +24,4 @@ sf_screen_t sf_controller_tick(sf_controller_t *c,uint32_t now_ms){
 }
 
 void sf_controller_set_activation(sf_controller_t *c,float miles){if(c&&miles>=1&&miles<=100)c->activation_miles=miles;}
+int sf_wifi_bars(int rssi){return rssi>=-65?4:rssi>=-75?3:rssi>=-82?2:1;}

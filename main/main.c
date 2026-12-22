@@ -1388,7 +1388,7 @@ static void update_clock_and_backlight(uint32_t t) {
     wifi_ap_record_t ap;
     int bars=-1;
     if(sf_wifi_is_connected() && esp_wifi_sta_get_ap_info(&ap)==ESP_OK)
-        bars=ap.rssi>=-55?4:ap.rssi>=-67?3:ap.rssi>=-75?2:1;
+        bars=sf_wifi_bars(ap.rssi);
     skyframe_ui_set_wifi(bars);
     wifi_bars=bars;
     quick_refresh();
